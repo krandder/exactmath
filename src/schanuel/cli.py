@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from flint import fmpz
 
@@ -51,8 +52,19 @@ def _arguments() -> argparse.ArgumentParser:
         "--radix", type=int, default=10, help="base for --fixed or --digits (2 to 36)"
     )
     parser.add_argument("--mode", choices=[mode.value for mode in Rounding], default="nearest-even")
-    parser.add_argument(
+    evidence = parser.add_mutually_exclusive_group()
+    evidence.add_argument(
         "--proof", action="store_true", help="replay and summarize a sign or comparison proof"
+    )
+    evidence.add_argument(
+        "--certificate",
+        action="store_true",
+        help="write the complete sign or comparison evidence as JSON",
+    )
+    evidence.add_argument(
+        "--verify",
+        metavar="FILE",
+        help="replay evidence for this sign or comparison from FILE or - for stdin",
     )
     parser.add_argument("--json", action="store_true", help="machine-readable result")
     return parser
@@ -103,8 +115,10 @@ def _run(args, item) -> dict:
         or args.symbolic
     ):
         raise ValueError("Use a single number with this option, or enter a comparison on its own.")
-    if args.proof and not (inline or args.compare is not None or args.sign):
-        raise ValueError("Use --proof with a comparison or --sign.")
+    if (args.proof or args.certificate or args.verify is not None) and not (
+        inline or args.compare is not None or args.sign
+    ):
+        raise ValueError("Use proof options with a comparison or --sign.")
     x = item.left - item.right if inline else item
     mode = Rounding(args.mode)
     record = {"expression": args.expression}
@@ -112,15 +126,23 @@ def _run(args, item) -> dict:
         if args.compare is not None:
             x -= as_real(parse(args.compare))
             record["other"] = args.compare
-        d = x.decide()
+        if args.verify is not None:
+            from .decision import Decision
+
+            saved = sys.stdin.read() if args.verify == "-" else Path(args.verify).read_bytes()
+            d = Decision.from_json(x, saved)
+        else:
+            d = x.decide()
+        if args.certificate:
+            return {"certificate": d.to_json()}
         if inline:
             record["result"] = item.truth(d.sign)
         else:
             record["result"] = (
                 ("<", "=", ">")[d.sign + 1] if args.compare is not None else str(d.sign)
             )
-        if args.proof:
-            if not d.verify(x):
+        if args.proof or args.verify is not None:
+            if args.verify is None and not d.verify(x):
                 raise ArithmeticError("decision failed replay")
             record["proof"] = {
                 "method": d.method,
@@ -151,6 +173,9 @@ def _run(args, item) -> dict:
 
 def _emit(args, item) -> None:
     record = _run(args, item)
+    if args.certificate:
+        print(record["certificate"])
+        return
     if args.json:
         print(json.dumps(record))
         return
@@ -170,7 +195,7 @@ def _emit(args, item) -> None:
 _HELP = """Try 15% of 80, √(3² + 4²), sin(30°), or 0.1 + 0.2 = 0.3.
 Use ans for the last exact number, even after changing the display.
 Type places 2 for two decimal places, auto to reset, or quit to exit."""
-_ERRORS = (ValueError, ArithmeticError, TypeError, RecursionError)
+_ERRORS = (ValueError, ArithmeticError, TypeError, RecursionError, OSError)
 
 
 def _error(args, exc: Exception) -> int:
@@ -253,6 +278,10 @@ def main(argv: list[str] | None = None) -> int:
         args.compare = args.compare.strip()
     if args.demo and args.expression is not None:
         parser.error("supply one expression or --demo")
+    if (args.verify is not None or args.certificate) and args.expression is None:
+        parser.error("supply the expression whose certificate you want to save or verify")
+    if args.demo and args.proof:
+        parser.error("--demo already verifies its examples")
     if args.port is not None and not args.web:
         parser.error("--port requires --web")
     if args.web and (args.expression is not None or args.proof or args.json):

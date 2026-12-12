@@ -184,3 +184,25 @@ Support nearest-even, nearest-away and all three directed modes.
 * [FLINT real balls](https://flintlib.org/doc/arb.html),
   [complex root isolation](https://flintlib.org/doc/acb_poly.html) and
   [MPFR rounding semantics](https://www.mpfr.org/mpfr-current/mpfr.html).
+
+## Certificate boundary
+
+A version-one JSON sign certificate records the working precision, signed
+dyadic endpoints, decision method and sign. A tower certificate additionally
+records all accepted exponent dependencies in order and the final local
+membership witness. Each polynomial is a list of monomials with Gaussian
+rational coefficients. Unbounded integers are exact decimal strings.
+Neither Python source nor pickled objects participate in the format.
+
+The checker takes the original defined expression as a separate input.
+It re-evaluates the graph, checks the reported endpoints, reconstructs the
+field and verifies each lifted identity, invertibility at the selected
+point, and the winding restriction where needed. It never needs to accept
+an unsuccessful search as a claim. For an algebraic shortcut the checker
+recomputes the selected algebraic value by factorization and isolation.
+Rebuilding an input expression can itself require domain or root decisions.
+These decisions are trusted inputs to sign replay. Exact endpoint matching
+can reject certificates across versions of the numerical libraries.
+A certificate proves the sign on replay. It provides no authentication or
+guarantee of origin. Checking untrusted expressions or large integers may
+require substantial resources and belongs in a resource-limited process.

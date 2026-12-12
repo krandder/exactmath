@@ -161,3 +161,15 @@ interpolation. The two stress runs below had no mismatches or failed proofs.
 The second run used `--samples 15000 --identities 360`. Each sample checks
 two values, both binary formats and the four MPFR IEEE rounding directions.
 Nearest-away is covered by exact rational midpoint tests in the main suite.
+
+## Replayable JSON evidence
+
+The full suite passed **429 tests** in 20.54 s. Ruff passed. The CLI now
+exports a complete sign certificate and reads it back with --verify.
+Tests verified a tower identity in a fresh process and replayed saved
+certificates with LLL, Gröbner search and the tower search constructor
+disabled. Altered coefficients, vectors, multipliers, duplicate keys,
+bounds and a wrong conjugate were rejected. The checker shares graph
+compilation and arithmetic libraries with proof search. This is an
+executable check, without a claim of a formally verified or independently
+implemented proof kernel.

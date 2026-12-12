@@ -33,6 +33,23 @@ class Decision:
             return "algebraic"
         return "tower" if self.proof is not None else "interval"
 
+    def to_json(self) -> str:
+        """Save the complete sign evidence as data, without the expression."""
+        from .certificate import dumps
+
+        return dumps(self)
+
+    @classmethod
+    def from_json(cls, expression: Real, text: str | bytes) -> Decision:
+        """Load and verify saved evidence against the supplied expression.
+
+        Invalid evidence raises ValueError. Replay can be expensive. Apply
+        external resource limits when checking untrusted inputs.
+        """
+        from .certificate import loads
+
+        return loads(expression, text)
+
     def verify(self, expression: Real) -> bool:
         from .real import Real
 
