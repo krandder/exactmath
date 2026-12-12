@@ -35,7 +35,7 @@ def automatic(x: Real, mode: Rounding = Rounding.NEAREST_EVEN) -> str:
     return sign + digits[: k + 1] + "." + digits[k + 1 :]
 
 
-def calc(text: str, *, places: int | None = None) -> str | bool:
+def calc(text: str, *, places: int | None = None, **variables) -> str | bool:
     """Calculate a decimal string or answer a comparison exactly.
 
     >>> calc("0.1 + 0.2")
@@ -46,10 +46,12 @@ def calc(text: str, *, places: int | None = None) -> str | bool:
     '1.41421'
     >>> calc("sin(30°) = 1/2")
     True
+    >>> calc("price * (1 + tax)", price="19.99", tax="0.075", places=2)
+    '21.49'
 
     Use parse(text) to keep the exact number for further arithmetic.
     """
-    item = query(text)
+    item = query(text, variables=variables)
     if isinstance(item, Comparison):
         return item.truth(item.left.cmp(item.right))
     return automatic(item) if places is None else item.to_fixed(places)

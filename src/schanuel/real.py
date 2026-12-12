@@ -455,8 +455,14 @@ def exp(x) -> Real | Complex:
     return _elementary(x).exp()
 
 
-def log(x) -> Real | Complex:
-    return _elementary(x).log()
+def log(x, base=None) -> Real | Complex:
+    """Natural logarithm, or real logarithm to a positive base other than 1."""
+    if base is None:
+        return _elementary(x).log()
+    b = Real(base)
+    if b <= 0 or b == 1:
+        raise DomainError("The base of a logarithm must be positive and different from 1.")
+    return Real(x).log() / b.log()
 
 
 def sin(x) -> Real | Complex:

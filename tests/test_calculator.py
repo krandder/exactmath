@@ -147,3 +147,52 @@ def test_cli_default_display_inline_proof_and_negative_input(capsys):
     assert main(["pi", "--proof"]) == 2
     assert main(["1/3 > 0.3333333333333333333334"]) == 0
     assert capsys.readouterr().out == "No\n"
+
+
+@pytest.mark.parametrize(
+    ("formula", "expected"),
+    [
+        ("hypot(3,4)", "5"),
+        ("hypot(1,2,2)", "3"),
+        ("max(1, 2.1, 2.01, -10)", "2.1"),
+        ("min(pi, 22/7) = pi", True),
+        ("floor(-pi)", "-4"),
+        ("ceil(-pi)", "-3"),
+        ("round(2.5)", "2"),
+        ("round(3.5)", "4"),
+        ("round(2.675, 2)", "2.68"),
+        ("round(125, -1)", "120"),
+        ("log(8, 2)", "3"),
+        ("log(1/4, 1/2)", "2"),
+        ("log(1000, 10) = 3", True),
+        ("exp(π√163) < 262537412640768744", True),
+    ],
+)
+def test_common_functions(formula, expected):
+    assert calc(formula) == expected
+
+
+def test_named_values_are_exact_and_cannot_inject_code():
+    from decimal import Decimal
+
+    from schanuel import Complex, log, sqrt
+
+    assert calc("price × (1 + tax)", price="19.99", tax=Decimal("0.075"), places=2) == "21.49"
+    assert calc("amount / people", amount="19.99", people=3, places=2) == "6.66"
+    assert calc("π radius²", radius=2, places=3) == "12.566"
+    assert calc("width² + height² = diagonal²", width=3, height=4, diagonal=5)
+    assert calc("2radius = diameter", Radius=sqrt(2), diameter=sqrt(8))
+    assert parse("a + b", a=Fraction(1, 3), b=Fraction(2, 3)) == 1
+    assert parse("z²", z=Complex(0, 1)) == -1
+    assert log(81, 3) == 4
+    for values in [{"pi": 2}, {"sqrt": 9}, {"x": 1, "X": 2}, {"2x": 1}, {"ans": 1}, {"x": "1+2"}]:
+        with pytest.raises(ValueError):
+            calc("x + 1", **values)
+    with pytest.raises(TypeError, match="from_float"):
+        calc("x", x=0.1)
+    with pytest.raises(ValueError, match="base"):
+        calc("log(2,1)")
+    with pytest.raises(ValueError, match="base"):
+        calc("log(3,-2)")
+    with pytest.raises(ValueError):
+        calc("min()")

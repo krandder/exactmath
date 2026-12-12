@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import operator
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from difflib import get_close_matches
 
@@ -54,12 +55,16 @@ _UNARY.update(
     {
         "ln": real.log,
         "abs": abs,
+        "ceil": lambda x: Real(math.ceil(as_real(x))),
+        "floor": lambda x: Real(math.floor(as_real(x))),
+        "round": lambda x: Real(round(as_real(x))),
         "re": lambda x: Complex(x).real,
         "im": lambda x: Complex(x).imag,
         "arg": lambda x: Complex(x).arg(),
         "conj": lambda x: Complex(x).conjugate(),
     }
 )
+_FUNCTIONS = frozenset(_UNARY) | {"root", "complex", "alg", "min", "max", "hypot"}
 _BINDING = {"+": 10, "-": 10, "*": 20, "/": 20, "^": 40, "**": 40, "°": 50, "%": 50}
 _COMPARE = {
     "=": operator.eq,
@@ -89,6 +94,14 @@ def _integer(value: Number) -> int:
 def _call(name: str, args: list[Number]) -> Number:
     if name in _UNARY and len(args) == 1:
         return _UNARY[name](args[0])
+    if name in ("min", "max") and args:
+        return (min if name == "min" else max)(map(as_real, args))
+    if name == "hypot" and args:
+        return sum((as_real(x) ** 2 for x in args), start=Real(0)).sqrt()
+    if name == "round" and len(args) == 2:
+        return round(as_real(args[0]), _integer(args[1]))
+    if name == "log" and len(args) == 2:
+        return real.log(as_real(args[0]), as_real(args[1]))
     if name == "root" and len(args) == 2:
         return real.root(args[0], _integer(args[1]))
     if name == "complex" and len(args) == 2:
@@ -103,6 +116,11 @@ def _call(name: str, args: list[Number]) -> Number:
         "root": "two arguments, as in root(8, 3)",
         "complex": "two arguments, as in complex(2, 3)",
         "alg": "a root index and polynomial coefficients",
+        "log": "a number and an optional base, as in log(8, 2)",
+        "round": "a number and optional decimal places, as in round(1.25, 1)",
+        "min": "at least one number",
+        "max": "at least one number",
+        "hypot": "at least one length",
     }.get(name, "one argument")
     raise ValueError(f"{name} needs {expected}.")
 
@@ -134,9 +152,19 @@ class Comparison:
 
 
 class _Parser:
-    def __init__(self, text: str, ans: Real | None = None):
+    def __init__(self, text: str, ans: Real | None = None, variables: Mapping | None = None):
         self.text = text
         self.ans = ans
+        self.variables = {}
+        for key, value in (variables or {}).items():
+            name = key.lower()
+            if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+                raise ValueError(f"Invalid calculator variable {key!r}.")
+            if name in _FUNCTIONS or name in _CONSTANTS or name in ("ans", "of"):
+                raise ValueError(f"{key!r} is a reserved calculator name.")
+            if name in self.variables:
+                raise ValueError(f"Duplicate variable {key!r}. Names ignore case.")
+            self.variables[name] = value if isinstance(value, Complex) else Real(value)
         self.offset = 0
         self.kind, self.token = "", ""
         self.advance()
@@ -178,14 +206,16 @@ class _Parser:
             self.take(")")
         elif kind == "name" and token in _CONSTANTS:
             lhs = _CONSTANTS[token]
+        elif kind == "name" and token in self.variables:
+            lhs = self.variables[token]
         elif token == "ans":
             if self.ans is None:
                 raise ValueError("Calculate a number first to use ans.")
             lhs = self.ans
         elif kind == "name":
-            known = {*_UNARY, "root", "complex", "alg"}
-            if token not in known:
-                choice = get_close_matches(token, sorted(known | _CONSTANTS.keys()), n=1)
+            if token not in _FUNCTIONS:
+                names = _FUNCTIONS | _CONSTANTS.keys() | self.variables.keys()
+                choice = get_close_matches(token, sorted(names), n=1)
                 hint = f" Did you mean {choice[0]}?" if choice else " Try sqrt(9) or pi."
                 raise ValueError(f"Unknown name {token!r}.{hint}")
             if self.token != "(":
@@ -218,7 +248,7 @@ class _Parser:
                 and (
                     self.previous_kind in ("number", "sup")
                     or self.previous in (")", "°", "%")
-                    or (self.previous in _CONSTANTS and self.token in _CONSTANTS)
+                    or (self.previous in _CONSTANTS and (self.kind == "name" or self.token == "√"))
                 )
                 and (self.kind == "name" or self.token in ("(", "√"))
             )
@@ -243,23 +273,27 @@ class _Parser:
             raise ValueError(f"Unexpected {self.token!r}. Check for a missing operator.")
 
 
-def parse(text: str) -> Number:
+def parse(text: str, **variables) -> Number:
     """Parse closed expressions, including exact decimal and scientific notation.
 
     Exponentiation (^ or **) is right associative. Multiplication after a
     number or closing parenthesis can be implicit, as in 2π or 2(3+4).
+    Keyword arguments bind exact values, e.g. parse("pi * radius²", radius=3).
+    A string variable is a numeric literal and cannot inject expression text.
     alg(j,c0,...,cn) selects the zero-based j-th distinct real root of the
     polynomial in ascending coefficient order.
     """
-    parser = _Parser(text)
+    parser = _Parser(text, variables=variables)
     value = parser.expression()
     parser.finish()
     return value
 
 
-def query(text: str, *, ans: Real | None = None) -> Real | Comparison:
+def query(
+    text: str, *, ans: Real | None = None, variables: Mapping | None = None
+) -> Real | Comparison:
     """Parse a real expression or a single real comparison."""
-    parser = _Parser(text, ans)
+    parser = _Parser(text, ans, variables)
     x = as_real(parser.expression())
     if parser.token in _COMPARE:
         op = parser.token

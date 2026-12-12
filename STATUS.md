@@ -145,3 +145,19 @@ external scripts or network services. A fresh local worker handles each
 calculation, with a 15 s timeout and a 768 MiB address-space cap on Linux.
 The UI allows up to 10,000 fractional places. Exceeding a resource budget
 produces an error with no answer. These UI limits do not apply to Python.
+
+## Reusable formulas and independent stress runs
+
+The full suite passed **407 tests** in 19.36 s. The calculator accepts
+named exact values in Python, floor/ceiling, round, min/max, hypot and
+logarithms to a supplied base. Values are bound directly without string
+interpolation. The two stress runs below had no mismatches or failed proofs.
+
+| Seed | MPFR bit checks | Generated identity replays | Nonzero perturbations | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| 167354 | 160,000 | 240 | 22 | 17.249 |
+| 12122026 | 240,000 | 360 | 33 | 17.768 |
+
+The second run used `--samples 15000 --identities 360`. Each sample checks
+two values, both binary formats and the four MPFR IEEE rounding directions.
+Nearest-away is covered by exact rational midpoint tests in the main suite.
