@@ -88,6 +88,16 @@ For a new exponential pair look for integers a > 0,b₁,…,bₘ with
 
     a z + Σ bⱼ zⱼ = 0.
 
+Two exact shortcuts propose dependencies. Row reduction over Q separates
+the real and imaginary coefficients of formal polynomial exponents. For
+logs of positive rationals, collect numerator and denominator factors and
+split every pair that shares a nontrivial GCD. Each split strictly reduces
+the product of the distinct factors. The resulting pairwise coprime
+integers have disjoint prime supports, so rational linear relations among
+their valuation vectors are exactly the multiplicative dependencies.
+Prime factorization is unnecessary. The checker still verifies the actual
+premise and branch of every proposed equation.
+
 LLL on rounded real and imaginary coordinates can suggest short relations.
 Dovetail it with exhaustive enumeration of primitive integer vectors of
 increasing height. An enclosure test may reject a candidate. Accept one

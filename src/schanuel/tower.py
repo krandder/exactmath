@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from itertools import count, islice, product
+from itertools import combinations, count, islice, product
 from math import gcd, lcm
 
 from flint import acb, arb, fmpq, fmpz_mat
@@ -259,23 +259,10 @@ def verify_zero(nodes: tuple[Node, ...], values: dict[Node, arb], proof: ZeroPro
     )
 
 
-def _formal_relations(pairs: Sequence[_Pair]) -> dict[int, Vector]:
-    """Sparse rational row reduction of polynomial exponents.
-
-    Separate real/imaginary coefficients over Q(i). These are proposals
-    even when formally exact. In particular a giant multiple of iπ need
-    not be discovered by enumerating up to its coefficient height.
-    """
+def _linear_relations(rows: dict[int, dict]) -> Iterator[tuple[int, Vector]]:
+    """Reduce sparse rational rows with their lifts to original indices."""
     pivots = {}
-    result = {}
-    for j, pair in enumerate(pairs):
-        if not pair.z.denom.is_ground:
-            continue
-        row = {}
-        for mon, c in pair.z.numer.quo_ground(pair.z.denom.LC).items():
-            for part, v in enumerate((c.x, c.y)):
-                if v:
-                    row[mon, part] = Fraction(int(v.numerator), int(v.denominator))
+    for j, row in rows.items():
         lift = [Fraction(0)] * j + [Fraction(1)]
         while row:
             key = max(row)
@@ -295,15 +282,98 @@ def _formal_relations(pairs: Sequence[_Pair]) -> dict[int, Vector]:
                 lift[r] -= leading * a
         else:
             scale = lcm(*(a.denominator for a in lift))
-            vector = tuple(int(a * scale) for a in lift)
-            # Avoid expanding a huge power of a nontrivial rational function
-            # as an optimization. Fair search below is independent of it.
-            if all(
-                abs(c) <= 4096 or p.w == -p.w.field.one or p.w == p.w.field.one
-                for c, p in zip(vector, pairs[: j + 1], strict=True)
-            ):
-                result[j] = vector
+            yield j, tuple(int(a * scale) for a in lift)
+
+
+def _formal_relations(pairs: Sequence[_Pair]) -> dict[int, Vector]:
+    """Separate real/imaginary coefficients of polynomial exponents over Q(i)."""
+    rows = {}
+    for j, pair in enumerate(pairs):
+        if not pair.z.denom.is_ground:
+            continue
+        row = rows[j] = {}
+        for mon, c in pair.z.numer.quo_ground(pair.z.denom.LC).items():
+            for part, v in enumerate((c.x, c.y)):
+                if v:
+                    row[mon, part] = Fraction(int(v.numerator), int(v.denominator))
+    result = {}
+    for j, vector in _linear_relations(rows):
+        # An enormous coefficient on π just raises -1 to an integer
+        # power. Avoid eagerly expanding powers of other rational functions.
+        if all(
+            abs(c) <= 4096 or p.w == -p.w.field.one or p.w == p.w.field.one
+            for c, p in zip(vector, pairs[: j + 1], strict=True)
+        ):
+            result[j] = vector
     return result
+
+
+def _strip(n: int, base: int) -> tuple[int, int]:
+    """Remove the largest power of base dividing n in logarithmically many steps."""
+    powers = []
+    while base <= n and n % base == 0:
+        powers.append(base)
+        base *= base
+    exponent = 0
+    for j in reversed(range(len(powers))):
+        if n % powers[j] == 0:
+            n //= powers[j]
+            exponent += 1 << j
+    return n, exponent
+
+
+def _rational_logs(tower: _Tower) -> dict[int, Vector]:
+    """GCD-free basis for products of positive rational logarithm arguments.
+
+    A composite basis is sufficient. Every split decreases the product of
+    the distinct bases, and pairwise coprime bases have independent prime
+    supports. The ordinary product and winding checks still apply.
+    """
+    nodes = [s.source for s in tower.steps if s.pair is not None]
+    values = {
+        j: n.args[0].data for j, n in enumerate(nodes) if n.op == "log" and n.args[0].op == "q"
+    }
+    if len(values) < 2:
+        return {}
+    factors = {}
+
+    def add(base, row, scale):
+        if base == 1:
+            return
+        powers = factors.setdefault(base, {})
+        for index, value in row.items():
+            powers[index] = powers.get(index, 0) + value * scale
+
+    for j, q in values.items():
+        add(q.numerator, {j: 1}, 1)
+        add(q.denominator, {j: 1}, -1)
+    while True:
+        for a, b in combinations(factors, 2):
+            g = gcd(a, b)
+            if g > 1:
+                break
+        else:
+            break
+        left, right = factors.pop(a), factors.pop(b)
+        for n, row in ((a, left), (b, right)):
+            rest, power = _strip(n, g)
+            add(rest, row, 1)
+            add(g, row, power)
+    rows = {j: {} for j in values}
+    for base, exponents in factors.items():
+        for j, power in exponents.items():
+            if power:
+                rows[j][base] = Fraction(power)
+    return {
+        j: v
+        for j, v in _linear_relations(rows)
+        if sum(
+            abs(v[k]) * (q.numerator.bit_length() + q.denominator.bit_length())
+            for k, q in values.items()
+            if k <= j
+        )
+        <= 4_000_000
+    }
 
 
 def _primitive_vectors(n: int) -> Iterator[Vector]:
@@ -358,7 +428,7 @@ class Search:
     def __init__(self, nodes: tuple[Node, ...], *, use_lll: bool = True):
         self.tower = compile_tower(nodes)
         self.use_lll = use_lll
-        self.formal = _formal_relations(self.tower.pairs)
+        self.formal = _formal_relations(self.tower.pairs) | _rational_logs(self.tower)
         size = len(self.tower.pairs)
         self.streams = [_primitive_vectors(i + 1) for i in range(size)]
         self.pending: list[dict[Vector, None]] = [{} for _ in range(size)]

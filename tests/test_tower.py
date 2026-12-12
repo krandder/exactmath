@@ -83,8 +83,10 @@ def test_closed_form_identities(x):
 
 
 def test_exhaustive_search_really_works_without_lll():
-    # There is no formal linear relation among distinct log variables.
-    x = 13 * log(2) - log(8192)
+    # A nonrational argument bypasses the GCD-free rational-log shortcut.
+    # Make the first argument a root, so the earlier prefix has no exp pair.
+    a = 1 + sqrt(2)
+    x = 13 * log(a) - log(a**13)
     decision = x.decide(use_lll=False)
     assert decision.verify(x) and decision.sign == 0
     assert decision.enclosure.bits > 192
@@ -280,3 +282,49 @@ def test_both_sides_of_complex_cut():
     assert upper.imag > 3 and lower.imag < -3
     assert upper.imag < pi and lower.imag > -pi
     assert lower == upper.conjugate()
+
+
+def test_gcd_free_rational_logarithms_without_lattice_search():
+    for exponent in [13, 100_000]:
+        x = log(2**exponent) - exponent * log(2)
+        d = x.decide(use_lll=False)
+        assert d.sign == 0 and d.verify(x)
+        assert d.enclosure.bits == 192 and d.proof.relations[0].vector == (-1, exponent)
+    a, b, c = Q(12, 25), Q(7, 15), Q(13, 27)
+    x = log(a**201 * b**337 / c**72) - 201 * log(a) - 337 * log(b) + 72 * log(c)
+    d = x.decide(use_lll=False)
+    assert d.sign == 0 and d.verify(x) and d.enclosure.bits == 192
+    assert d.proof.relations[-1].vector == (1, -201, -337, 72)
+    assert (x - Q(1, 1 << 1200)).sign() == -1
+
+
+def test_gcd_free_relations_against_independent_prime_vectors():
+    from sympy import Matrix, factorint
+
+    from schanuel.tower import _rational_logs
+
+    rng = Random(1779)
+    for _ in range(30):
+        values = list(dict.fromkeys(Q(rng.randint(2, 36), rng.randint(2, 36)) for _ in range(8)))
+        values = [x for x in values if x != 1]
+        values.append(values[0] ** 3 * values[1] ** 2)
+        values = list(dict.fromkeys(q for q in values if q != 1))
+        graph = sum((log(q) for q in values), start=Real(0))
+        proposals = _rational_logs(compile_tower(ordered(graph._node)))
+        primes = sorted({int(p) for q in values for p in factorint(q.numerator * q.denominator)})
+        matrix = Matrix(
+            [
+                [
+                    factorint(q.numerator).get(p, 0) - factorint(q.denominator).get(p, 0)
+                    for p in primes
+                ]
+                for q in values
+            ]
+        )
+        assert len(proposals) == len(values) - matrix.rank()
+        for j, v in proposals.items():
+            assert v[j] > 0 and len(v) == j + 1
+            product = Q(1)
+            for q, power in zip(values[: j + 1], v, strict=True):
+                product *= q**power
+            assert product == 1

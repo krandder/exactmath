@@ -173,3 +173,15 @@ bounds and a wrong conjugate were rejected. The checker shares graph
 compilation and arithmetic libraries with proof search. This is an
 executable check, without a claim of a formally verified or independently
 implemented proof kernel.
+
+## Large logarithm relations and composed enclosures
+
+The full suite passed **435 tests** in 27.26 s. Ruff passed. Exact GCD
+splitting and rational row reduction now propose products of logarithm
+arguments without prime factorization. The number of independent relations
+agreed with a separate prime-factor matrix on 30 generated sets. With LLL
+disabled, log(2^500000) = 500000 log(2) replayed in a separate smoke run
+in 0.40 s after warmup. A nonrational log example still exercises unbounded
+integer enumeration. An additional independent directed MPFR oracle
+enclosed 96 compositions of sqrt, sin, log, exp and division and checked
+768 corresponding binary encodings.
