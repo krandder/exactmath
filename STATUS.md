@@ -129,3 +129,19 @@ The default decimal display now uses 20 significant digits for nonterminating
 values and scientific notation for extreme magnitudes. Use --places to set
 a fixed decimal scale. The display is a string. Use parse to keep an exact
 value in Python.
+
+## Graphical calculator • local and offline
+
+The coverage run (`coverage run --branch --source=schanuel -m pytest -q`)
+passed **392 tests** in 39.12 s with **92%** combined coverage. Twenty
+HTTP and worker tests exercised packaged assets, exactness labels, bad
+inputs, timeouts, origin checks and recovery. Ruff passed. Headless Chromium
+passed `tests/browser_smoke.py` at 1280×840, 820×768, 390×844 and 320×720.
+It exercised the keyboard, simulated touch input, decimal controls, the
+clipboard, history, errors, help and full-value reuse of 1/3.
+
+`schanuel --web` is opt-in and binds only to IPv4 loopback. There are no
+external scripts or network services. A fresh local worker handles each
+calculation, with a 15 s timeout and a 768 MiB address-space cap on Linux.
+The UI allows up to 10,000 fractional places. Exceeding a resource budget
+produces an error with no answer. These UI limits do not apply to Python.

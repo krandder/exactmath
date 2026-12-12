@@ -12,6 +12,9 @@ dependencies = ["python-flint>=0.9,<0.10", "sympy>=1.14,<1.15"]
 [project.scripts]
 schanuel = "schanuel.cli:main"
 
+[tool.setuptools.package-data]
+schanuel = ["static/*.html", "static/*.css", "static/*.js"]
+
 [project.optional-dependencies]
 test = ["pytest>=8", "hypothesis>=6", "gmpy2>=2.2", "ruff>=0.11"]
 

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schanuel · Exact calculator</title>
+  <link rel="stylesheet" href="/calculator.css">
+  <script defer src="/calculator.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+        <rect width="40" height="40" rx="12" fill="#185345"/>
+        <path d="M9 16Q13.5 9 20 15T31 14M9 26Q13.5 19 20 25T31 24"
+              fill="none" stroke="#d6efbc" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      Schanuel
+    </div>
+    <div class="private"><span></span> Runs on this computer</div>
+    <button class="subtle" id="help" type="button">How to use</button>
+  </header>
+
+  <main>
+    <section class="machine" aria-label="Calculator">
+      <div class="display">
+        <div class="line">
+          <label for="formula" class="eyebrow">Calculation</label>
+          <span class="keyboard">Press Enter to calculate</span>
+        </div>
+        <textarea id="formula" aria-label="Calculation" rows="1" maxlength="8000"
+          spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="go"
+          placeholder="Type a calculation…">0.1 + 0.2</textarea>
+        <div class="line answerLine">
+          <output id="answer" for="formula" aria-live="polite" tabindex="0"></output>
+          <button type="button" id="copy" aria-label="Copy answer" title="Copy answer" hidden>
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+              stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+              <rect x="8" y="8" width="12" height="13" rx="2"/>
+              <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>
+            </svg>
+          </button>
+        </div>
+        <div id="detail" role="status"></div>
+      </div>
+      <div class="line settings">
+        <label for="places">Decimal places</label>
+        <div class="presets">
+          <button type="button" data-places="" aria-pressed="true">Auto</button>
+          <button type="button" data-places="2" aria-pressed="false">2</button>
+          <button type="button" data-places="6" aria-pressed="false">6</button>
+          <button type="button" data-places="20" aria-pressed="false">20</button>
+          <input id="places" type="number" placeholder="More" min="0" max="10000"
+            step="1" inputmode="numeric" aria-label="Custom decimal places" title="0 to 10,000 places">
+        </div>
+      </div>
+      <div id="keys">
+        <button class="clear" data-action="clear" aria-label="Clear calculation">AC</button>
+        <button class="soft" data-key="(">(</button>
+        <button class="soft" data-key=")">)</button>
+        <button class="soft" data-key="%">%</button>
+        <button class="soft" data-action="back" aria-label="Delete last character">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor"
+            stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-7-7zM12 9l6 6m0-6-6 6"/>
+          </svg>
+        </button>
+        <button class="soft" data-key="√" aria-label="Square root">√</button>
+        <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button>
+        <button class="op" data-key="÷" aria-label="Divide">÷</button>
+        <button class="soft" data-key="²" aria-label="Square">x²</button>
+        <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button>
+        <button class="op" data-key="×" aria-label="Multiply">×</button>
+        <button class="soft" data-key="π" aria-label="Pi">π</button>
+        <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button>
+        <button class="op" data-key="−" aria-label="Subtract">−</button>
+        <button class="soft ans" data-action="reuse" title="Insert the last exact calculation" disabled>Ans</button>
+        <button data-key="0">0</button><button data-key=".">.</button>
+        <button class="equals" data-action="calculate" aria-label="Calculate">=</button>
+        <button class="op" data-key="+" aria-label="Add">+</button>
+      </div>
+      <div id="functions" aria-label="More operations">
+        <button data-key="sin(">sin</button><button data-key="cos(">cos</button>
+        <button data-key="tan(">tan</button><button data-key="°" aria-label="Degrees">°</button>
+        <button data-key="log(">ln</button><button data-key="^" aria-label="Raise to a power">xʸ</button>
+        <button data-key="=" aria-label="Insert an equality test">Compare</button>
+      </div>
+    </section>
+
+    <aside>
+      <section>
+        <h1>Try a calculation</h1>
+        <div id="examples">
+          <button data-example="15% of 86.40"><span>A 15% tip</span><b>15% of 86.40</b></button>
+          <button data-example="√(3² + 4²)"><span>Length of a diagonal</span><b>√(3² + 4²)</b></button>
+          <button data-example="1 ÷ 3"><span>A repeating decimal</span><b>1 ÷ 3</b></button>
+          <button data-example="0.1 + 0.2 = 0.3"><span>Are these equal?</span><b>0.1 + 0.2 = 0.3</b></button>
+          <button data-example="sin(30°)"><span>Angles in degrees</span><b>sin(30°)</b></button>
+        </div>
+      </section>
+      <section class="recent">
+        <div class="line"><h2>Recent</h2><button id="clearHistory" class="subtle" hidden>Clear</button></div>
+        <p id="empty">Your calculations will appear here until you close this page.</p>
+        <div id="history"></div>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="guide" aria-labelledby="guideTitle">
+    <div class="line"><h2 id="guideTitle">Using the calculator</h2>
+      <button id="closeGuide" class="subtle" autofocus>Close</button></div>
+    <p>Type a calculation or tap the keys. Press <strong>Enter</strong> or the green
+      <strong>=</strong> key to get the answer. Press Escape to clear the input.</p>
+    <h3>Round only when you’re ready</h3>
+    <p>Auto shows up to 20 significant digits for most results. Pick a number of
+      decimal places for a fixed display. Halfway cases round to the even digit.
+      <strong>Ans</strong> inserts the last calculation in parentheses, keeping its full value.</p>
+    <h3>Compare two amounts</h3>
+    <p>Use <strong>Compare</strong> to insert an equals sign, or type &lt; or &gt;.
+      Try <code>1/3 &gt; 0.33</code>. We compare the original amounts, even when
+      the displayed digits would look identical.</p>
+    <h3>Useful shortcuts</h3>
+    <p>Type <code>sqrt(9)</code> for √9, <code>pi</code> for π and <code>2^3</code>
+      for 2³. A percent means divide by 100. For a 10% increase use
+      <code>80 × (1 + 10%)</code>. Angles use radians unless you add °.</p>
+    <p class="note">Calculations run on this computer. A long calculation stops after
+      15 seconds and reports that it couldn’t decide.</p>
+  </dialog>
+  <noscript>This calculator needs JavaScript. The terminal command schanuel also works offline.</noscript>
+</body>
+</html>

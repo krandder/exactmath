@@ -43,6 +43,10 @@ def _arguments() -> argparse.ArgumentParser:
     action.add_argument("--ball", metavar="BITS", type=int, help="certified dyadic interval")
     action.add_argument("--symbolic", action="store_true", help="display the expression DAG")
     action.add_argument("--demo", action="store_true", help="run checked examples")
+    action.add_argument(
+        "--web", action="store_true", help="start the graphical calculator on this computer"
+    )
+    parser.add_argument("--port", type=int, help="local port for --web (default picks a free port)")
     parser.add_argument(
         "--radix", type=int, default=10, help="base for --fixed or --digits (2 to 36)"
     )
@@ -249,7 +253,18 @@ def main(argv: list[str] | None = None) -> int:
         args.compare = args.compare.strip()
     if args.demo and args.expression is not None:
         parser.error("supply one expression or --demo")
+    if args.port is not None and not args.web:
+        parser.error("--port requires --web")
+    if args.web and (args.expression is not None or args.proof or args.json):
+        parser.error("run --web on its own, optionally with --port")
     try:
+        if args.web:
+            from .web import serve
+
+            try:
+                return serve(args.port or 0)
+            except OSError as exc:
+                return _error(args, exc)
         if args.demo:
             rows = _demo()
             if args.json:

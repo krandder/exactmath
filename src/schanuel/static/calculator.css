@@ -1,0 +1,166 @@
+:root {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --paper: #f6f5ef;
+  --ink: #173a32;
+  --muted: #52655e;
+  --rule: #d7ded4;
+  --leaf: #195747;
+  --serif: Georgia, "Times New Roman", serif;
+  --digits: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  color: var(--ink);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { max-width: 1068px; padding: 0 44px 36px; margin: auto }
+h1, h2, h3, p { margin: 0 }
+h1, h2 { font: 400 29px/1.2 var(--serif); letter-spacing: -.8px }
+button, input, textarea { color: inherit; font: inherit }
+button {
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  background: transparent;
+  touch-action: manipulation;
+  transition: background .12s, box-shadow .12s, transform .12s;
+}
+button:active:not(:disabled) { transform: translateY(1px) }
+button:disabled { opacity: .5; cursor: default }
+button:focus-visible, input:focus-visible, textarea:focus-visible, output:focus-visible {
+  outline: 3px solid #bb751b; outline-offset: 3px;
+}
+svg { display: block }
+.line, .mast, .brand, .private, .presets, #functions { display: flex; align-items: center }
+.line, #functions { justify-content: space-between; gap: 8px }
+.mast { gap: 28px; padding: 28px 0 24px; border-bottom: 1px solid var(--rule) }
+.brand { gap: 11px; margin-right: auto; font: 31px/1 var(--serif); letter-spacing: -1px }
+.private, .subtle { color: var(--muted); font-size: 14px }
+.private { gap: 8px }
+.private span { width: 8px; height: 8px; border-radius: 50%; background: #398262 }
+.subtle { padding: 8px 0; color: var(--leaf); font-weight: 550 }
+.subtle:hover { text-decoration: underline; text-underline-offset: 4px }
+main { padding-top: 38px; display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(240px, 1fr); gap: clamp(32px, 5vw, 76px) }
+.machine {
+  min-width: 0; align-self: start; padding: 14px 18px 10px;
+  background: #fffefa; border: 1px solid #d6dcd2; border-radius: 26px;
+  box-shadow: 0 2px 2px #183c3110, 0 14px 34px -18px #183c3130;
+}
+.display {
+  background: #163f35; color: #f6fbf2; margin: 0 -4px;
+  padding: 22px 24px 18px; border-radius: 16px;
+}
+.eyebrow { text-transform: uppercase; letter-spacing: 2px; font-size: 11px; font-weight: 650; color: #c1dbbe }
+.keyboard { font-size: 12px; color: #c4d4ca }
+#formula {
+  display: block; width: 100%; min-height: 46px; max-height: 106px;
+  font: 23px/1.45 var(--digits); letter-spacing: -.7px;
+  background: transparent; resize: none; field-sizing: content;
+  border: 0; border-bottom: 1px solid #457167; border-radius: 0;
+  margin: 11px 0 8px; padding: 2px 0 10px; overflow-wrap: anywhere;
+}
+#formula:focus { outline: 0; border-color: #cef0ad }
+#formula::placeholder { color: #b6c9c2 }
+#formula::selection, #answer::selection { color: #173b30; background: #d3eeba }
+.answerLine { min-height: 58px }
+#answer {
+  display: block; max-height: 160px; overflow: auto; overflow-wrap: anywhere; min-width: 0;
+  font-size: 46px; font-weight: 500; letter-spacing: -1.5px; line-height: 1.18;
+}
+#answer.long { font: 24px/1.45 var(--digits); letter-spacing: -.8px }
+#answer.error { font-size: 18px; line-height: 1.4; letter-spacing: 0; color: #ffe2bd }
+#copy { align-self: center; color: #d3e8d6; padding: 9px; border: 1px solid #477468; border-radius: 10px }
+#copy:hover { background: #2e594d }
+#detail { min-height: 20px; line-height: 1.45; margin-top: 3px; color: #d4edb6; font-size: 14px; overflow-wrap: anywhere }
+.settings { margin: 15px 3px; font-size: 14px; color: var(--muted); font-weight: 500 }
+.presets { gap: 3px; padding: 3px; border-radius: 10px; background: #f0f2eb }
+.presets button, #places { border: 0; padding: 0 9px; min-width: 34px; height: 30px; border-radius: 7px; font-size: 14px }
+.presets button[aria-pressed="true"], #places:focus, #places:not(:placeholder-shown) {
+  background: white; color: var(--ink); box-shadow: 0 1px 4px #163f3522; font-weight: 600;
+}
+.presets button:hover { background: #fff }
+#places { width: 65px; text-align: center; appearance: textfield; background: transparent; padding: 0 3px }
+#places::-webkit-inner-spin-button, #places::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0 }
+#places::placeholder { color: #566d63 }
+#keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px }
+#keys button {
+  display: grid; place-items: center; height: clamp(48px, 6.7vh, 65px);
+  border: 1px solid #dfe3da; border-radius: 13px; font-size: 23px; font-weight: 500;
+  box-shadow: 0 2px 0 #e6e9e0; background: #fff;
+}
+#keys .soft { background: #f1f3ed; font-size: 21px }
+#keys .op { background: #e0ecdf; border-color: #d6e4d4; box-shadow: 0 2px 0 #d1dfcf; font-size: 27px }
+#keys .clear { background: #f8e9d8; color: #86492d; border-color: #f2e3d2; font-size: 18px; font-weight: 600 }
+#keys .ans { font-size: 17px; font-weight: 550 }
+#keys .equals { color: #fff; background: var(--leaf); border-color: var(--leaf); box-shadow: 0 2px 0 #0e382c; font-size: 29px }
+#keys button:hover:not(:disabled) { filter: brightness(.96) }
+#keys button:active:not(:disabled) { box-shadow: none }
+#keys .equals:hover { background: #24735d }
+#functions { gap: 1px; padding-top: 8px; font-size: 15px; color: var(--leaf) }
+#functions button { min-height: 40px; padding: 6px 10px; border-radius: 9px }
+#functions button:hover { background: #f0f2eb }
+aside { padding-top: 9px; min-width: 0 }
+#examples, #history { margin-top: 14px }
+#examples button, #history button {
+  width: 100%; display: flex; flex-direction: column; gap: 5px; padding: 15px 22px 15px 0;
+  border-bottom: 1px solid var(--rule); position: relative; text-align: left;
+}
+#examples span, #empty, #history span { font-size: 14px; line-height: 1.45; color: var(--muted) }
+#examples b, #history b { font: 17px/1.4 var(--digits); letter-spacing: -.4px }
+#examples button::after { content: "↗"; position: absolute; right: 3px; top: 33%; color: #617970; font-size: 20px }
+#examples button:hover::after { transform: translate(2px,-2px); color: var(--leaf) }
+#examples button:hover b, #history button:hover b { color: #1b795f; text-decoration: underline; text-underline-offset: 4px }
+.recent { margin-top: 31px }
+#empty { margin-top: 12px; max-width: 29ch }
+#history { max-height: 178px; overflow-y: auto; margin-top: 3px }
+#history span, #history b { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#history button { padding: 10px 0 }
+dialog { width: min(460px, 92vw); color: var(--ink); padding: 28px; background: #fffefa; border: 0; border-radius: 22px; box-shadow: 0 20px 80px #153d3233 }
+dialog::backdrop { background: #122e2875 }
+dialog h3 { margin-top: 20px; font-size: 16px }
+dialog p { line-height: 1.55; margin-top: 8px; font-size: 15px; color: #324d45 }
+dialog code { font: 14px var(--digits); white-space: nowrap }
+dialog .note { margin-top: 18px; color: var(--muted); font-size: 13px }
+@media (min-width: 791px) and (max-height: 820px) {
+  .mast { padding: 16px 0 }
+  main { padding-top: 20px }
+  .display { padding: 17px 21px 14px }
+  .answerLine { min-height: 50px }
+  .settings { margin-block: 12px }
+  #keys button { height: clamp(43px, 6.9vh, 56px) }
+  #examples button { padding-block: 11px }
+  .recent { margin-top: 23px }
+}
+@media (max-width: 790px) {
+  body { max-width: 610px; padding: 0 16px 30px }
+  .mast { padding: 17px 3px; gap: 12px; border: 0 }
+  .private { display: none }
+  .brand { font-size: 27px; gap: 8px }
+  .brand svg { width: 32px; height: 32px }
+  main { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 0 }
+  .machine { padding: 10px 12px 7px; border-radius: 20px }
+  .display { margin-inline: -2px; padding: 17px 16px 14px; border-radius: 13px }
+  .keyboard { display: none }
+  #formula { font-size: 20px; min-height: 40px }
+  #answer { font-size: 38px }
+  #answer.long { font-size: 20px }
+  .answerLine { min-height: 49px }
+  .settings { margin: 11px 0; font-size: 13px }
+  .presets { gap: 1px }
+  .presets button, #places { min-width: 27px; font-size: 13px; padding: 0 6px; height: 32px }
+  #places { width: 52px; font-size: 16px; padding-inline: 1px }
+  #places::placeholder { font-size: 13px }
+  #keys { gap: 8px }
+  #keys button { height: clamp(46px, 6.7dvh, 62px); border-radius: 12px }
+  #functions button { padding: 7px; min-height: 40px; font-size: 14px }
+  aside { padding: 4px 6px }
+  h1, h2 { font-size: 25px }
+}
+@media (max-width: 365px) {
+  body { padding-inline: 8px }
+  .settings { font-size: 12px; gap: 3px }
+  #functions button { padding-inline: 4px }
+  .presets button { padding: 0 4px; min-width: 23px }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none } }
