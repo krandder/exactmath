@@ -28,3 +28,22 @@ isolating boxes. Tests cover repeated roots, two roots separated by
 2√2 · 2⁻³⁵⁰, complex branches, 70 seeded quadratic-field trials,
 √(5 + 2√6) = √2 + √3 and the real root of x⁵ − x − 1.
 Resultant degree can grow multiplicatively. This layer is unconditional.
+
+## Phase 3 • elementary towers
+
+`.venv/bin/pytest -q` passed **111 tests** in 8.00 s. Ruff passed.
+The adaptive DAG, real domain checks, complex principal branches, exact
+row reduction, LLL proposals, fair search and tracked Gröbner lifts are
+implemented. Decisions replay independently of relation search. The suite
+rejects a full-turn logarithm relation, an identity supported only on a
+wrong conjugate, and altered certificates. It proves the two arctangent
+formulas, cos(π/5), a seventh-angle sum, nested log/exp and radical
+relations, and sin((10^300 + 3)π). Disabling LLL still found the height-13
+logarithm relation in a later pass. Near-zero perturbations of 2⁻⁴⁰⁹⁶
+were separated with the correct signs.
+
+A slow seventh-angle test exposed redundant high-degree extensions.
+The solver now tries lower-degree relations first. Worst-case elimination
+and exhaustive search remain expensive. Termination for arbitrary finite
+inputs in the documented fragment is conditional on complex Schanuel.
+Each accepted proof uses only exact identities and certified enclosures.

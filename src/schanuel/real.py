@@ -1,0 +1,392 @@
+"""Validated expressions for exact elementary real numbers."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from enum import IntEnum
+from fractions import Fraction
+from typing import TYPE_CHECKING
+
+from flint import fmpz
+
+from .algebraic import Algebraic
+from .ball import Ball, Scalar, rational, workprec
+from .decision import Decision, decide, sign
+from .graph import Node, algebraic_value, constant, describe, evaluated, node, ordered
+
+if TYPE_CHECKING:
+    from .complex import Complex
+
+
+class DomainError(ValueError):
+    """An exact domain condition failed for a real or complex expression."""
+
+
+class Ordering(IntEnum):
+    Less = -1
+    Equal = 0
+    Greater = 1
+
+
+def _literal(value):
+    return isinstance(value, (int, Fraction, str, Algebraic, Real))
+
+
+def _perfect_root(value: int, degree: int) -> int | None:
+    if value in (0, 1):
+        return value
+    if degree >= value.bit_length():
+        return None
+    r = int(fmpz(value).root(degree))
+    return r if r**degree == value else None
+
+
+@dataclass(frozen=True, slots=True, init=False, eq=False, repr=False)
+class Real:
+    """An immutable expression for a defined real constant.
+
+    Integers, Fraction instances and decimal or p/q strings are exact.
+    Call from_float explicitly to import a binary floating-point value.
+    Partial operations check their domains before returning a new expression.
+    """
+
+    _node: Node
+    __hash__ = None
+
+    def __init__(self, value: Real | Algebraic | Scalar = 0):
+        if isinstance(value, Real):
+            n = value._node
+        elif isinstance(value, Algebraic):
+            if not value.is_real:
+                raise DomainError("nonreal algebraic input requires Complex")
+            n = constant(value.rational) if value.rational is not None else node("alg", data=value)
+        else:
+            n = constant(rational(value))
+        object.__setattr__(self, "_node", n)
+
+    @classmethod
+    def _new(cls, op: str, *args: Real, data=None) -> Real:
+        self = object.__new__(cls)
+        object.__setattr__(self, "_node", node(op, *(x._node for x in args), data=data))
+        return self
+
+    @classmethod
+    def from_float(cls, value: float) -> Real:
+        if not isinstance(value, float) or not math.isfinite(value):
+            raise DomainError("expected a finite float")
+        return cls(Fraction.from_float(value))
+
+    @property
+    def rational(self) -> Fraction | None:
+        """Return a literal rational if already available without a search."""
+        return self._node.data if self._node.op == "q" else None
+
+    def algebraic(self) -> Algebraic:
+        """Evaluate in the algebraic closure if no elementary functions occur."""
+        return algebraic_value(self._node)
+
+    def enclose(self, bits: int = 128) -> Ball:
+        """Evaluate at the requested working precision, refining possible poles."""
+        used, values = evaluated(ordered(self._node), bits)
+        return Ball._from_arb(values[self._node], used)
+
+    def ball(self, bits: int = 128) -> Ball:
+        """Refine to width at most 2**(-bits) times max(1, abs(value))."""
+        if not isinstance(bits, int) or bits < 2:
+            raise ValueError("accuracy must be an integer of at least 2 bits")
+        nodes = ordered(self._node)
+        working = bits + 16
+        while True:
+            used, values = evaluated(nodes, working)
+            with workprec(used):
+                y = values[self._node]
+                ball = Ball._from_arb(y, used)
+                lo, hi = ball.lower._point(), ball.upper._point()
+                scale = max(1, y.abs_lower())
+                if (hi - lo) * (1 << bits) <= scale:
+                    return ball
+            working = 2 * used
+
+    def decide(self, *, use_lll: bool = True) -> Decision:
+        """Return replayable evidence for the sign of this expression."""
+        return decide(self._node, use_lll=use_lll)
+
+    def sign(self) -> int:
+        return sign(self._node)
+
+    def is_zero(self) -> bool:
+        return self.sign() == 0
+
+    def cmp(self, other) -> Ordering:
+        return Ordering((self - Real(other)).sign())
+
+    def __bool__(self) -> bool:
+        return not self.is_zero()
+
+    def __eq__(self, other):
+        if not isinstance(other, (int, Fraction, Real, Algebraic)):
+            return NotImplemented
+        if isinstance(other, Algebraic) and not other.is_real:
+            return False
+        return self.cmp(other) == 0
+
+    def __lt__(self, other):
+        return self.cmp(other) < 0
+
+    def __le__(self, other):
+        return self.cmp(other) <= 0
+
+    def __gt__(self, other):
+        return self.cmp(other) > 0
+
+    def __ge__(self, other):
+        return self.cmp(other) >= 0
+
+    def __repr__(self):
+        return f"Real({self})"
+
+    def __str__(self):
+        return describe(self._node)
+
+    def __pos__(self):
+        return self
+
+    def __neg__(self):
+        if (q := self.rational) is not None:
+            return Real(-q)
+        if self._node.op == "neg":
+            obj = object.__new__(Real)
+            object.__setattr__(obj, "_node", self._node.args[0])
+            return obj
+        return Real._new("neg", self)
+
+    def __abs__(self):
+        return -self if self.sign() < 0 else self
+
+    def __add__(self, other):
+        if not _literal(other):
+            return NotImplemented
+        rhs = Real(other)
+        a, b = self.rational, rhs.rational
+        if a == 0:
+            return rhs
+        if b == 0:
+            return self
+        if a is not None and b is not None:
+            return Real(a + b)
+        if (
+            self._node.op == "neg"
+            and self._node.args[0] is rhs._node
+            or rhs._node.op == "neg"
+            and rhs._node.args[0] is self._node
+        ):
+            return Real(0)
+        return Real._new("add", self, rhs)
+
+    __radd__ = __add__
+
+    def __sub__(self, other):
+        if not _literal(other):
+            return NotImplemented
+        return self + -Real(other)
+
+    def __rsub__(self, other):
+        if not _literal(other):
+            return NotImplemented
+        return Real(other) - self
+
+    def __mul__(self, other):
+        if not _literal(other):
+            return NotImplemented
+        rhs = Real(other)
+        a, b = self.rational, rhs.rational
+        if a == 0 or b == 0:
+            return Real(0)
+        if a == 1:
+            return rhs
+        if b == 1:
+            return self
+        if a is not None and b is not None:
+            return Real(a * b)
+        return Real._new("mul", self, rhs)
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, other):
+        if not _literal(other):
+            return NotImplemented
+        rhs = Real(other)
+        if rhs.is_zero():
+            raise ZeroDivisionError("division by exact zero")
+        if self._node is rhs._node:
+            return Real(1)
+        if self.rational == 0:
+            return Real(0)
+        if (b := rhs.rational) is not None:
+            return self * (1 / b)
+        return Real._new("div", self, rhs)
+
+    def __rtruediv__(self, other):
+        if not _literal(other):
+            return NotImplemented
+        return Real(other) / self
+
+    def __pow__(self, exponent):
+        if not _literal(exponent):
+            return NotImplemented
+        rhs = Real(exponent)
+        q = rhs.rational
+        if q is None:
+            if self.sign() <= 0:
+                raise DomainError("general real powers require a positive base")
+            return (rhs * self.log()).exp()
+        if q.denominator != 1:
+            return self.root(q.denominator) ** q.numerator
+        n = q.numerator
+        if n < 0:
+            return 1 / (self**-n)
+        if n == 0:
+            return Real(1)
+        if n == 1:
+            return self
+        a = self.rational
+        if a is not None and (
+            a in (-1, 0, 1)
+            or n * max(a.numerator.bit_length(), a.denominator.bit_length()) <= 1_000_000
+        ):
+            return Real(a**n)
+        return Real._new("pow", self, data=n)
+
+    def __rpow__(self, other):
+        return Real(other) ** self
+
+    def root(self, degree: int) -> Real:
+        if not isinstance(degree, int) or degree < 1:
+            raise ValueError("root degree must be a positive integer")
+        if degree == 1:
+            return self
+        s = self.sign()
+        if s < 0:
+            if degree % 2 == 0:
+                raise DomainError("even root of a negative real")
+            return -(-self).root(degree)
+        if not s:
+            return Real(0)
+        if (q := self.rational) is not None:
+            a, b = (_perfect_root(t, degree) for t in (q.numerator, q.denominator))
+            if a is not None and b is not None:
+                return Real(Fraction(a, b))
+        return Real._new("root", self, data=degree)
+
+    def sqrt(self) -> Real:
+        return self.root(2)
+
+    def exp(self) -> Real:
+        return Real(1) if self.rational == 0 else Real._new("exp", self)
+
+    def log(self) -> Real:
+        if self.sign() <= 0:
+            raise DomainError("real log requires a positive argument")
+        return Real(0) if self.rational == 1 else Real._new("log", self)
+
+    def sin(self) -> Real:
+        return Real(0) if self.rational == 0 else Real._new("sin", self)
+
+    def cos(self) -> Real:
+        return Real(1) if self.rational == 0 else Real._new("cos", self)
+
+    def tan(self) -> Real:
+        c = self.cos()
+        if c.is_zero():
+            raise DomainError("tangent pole")
+        return self.sin() / c
+
+    def atan(self) -> Real:
+        return Real(0) if self.rational == 0 else Real._new("atan", self)
+
+    def asin(self) -> Real:
+        d = 1 - self**2
+        if d.sign() < 0:
+            raise DomainError("arcsine requires -1 <= x <= 1")
+        if d.is_zero():
+            return self.sign() * pi / 2
+        return (self / d.sqrt()).atan()
+
+    def acos(self) -> Real:
+        return pi / 2 - self.asin()
+
+    def sinh(self) -> Real:
+        return (self.exp() - (-self).exp()) / 2
+
+    def cosh(self) -> Real:
+        return (self.exp() + (-self).exp()) / 2
+
+    def tanh(self) -> Real:
+        return self.sinh() / self.cosh()
+
+
+pi = Real._new("pi")
+e = Real(1).exp()
+
+
+def cmp(x, y) -> Ordering:
+    return Real(x).cmp(y)
+
+
+def _elementary(x) -> Real | Complex:
+    from .complex import Complex
+
+    return x if isinstance(x, Complex) else Real(x)
+
+
+def root(x, n: int) -> Real | Complex:
+    return _elementary(x).root(n)
+
+
+def sqrt(x) -> Real | Complex:
+    return _elementary(x).sqrt()
+
+
+def exp(x) -> Real | Complex:
+    return _elementary(x).exp()
+
+
+def log(x) -> Real | Complex:
+    return _elementary(x).log()
+
+
+def sin(x) -> Real | Complex:
+    return _elementary(x).sin()
+
+
+def cos(x) -> Real | Complex:
+    return _elementary(x).cos()
+
+
+def tan(x) -> Real | Complex:
+    return _elementary(x).tan()
+
+
+def atan(x) -> Real | Complex:
+    return _elementary(x).atan()
+
+
+def asin(x) -> Real | Complex:
+    return _elementary(x).asin()
+
+
+def acos(x) -> Real | Complex:
+    return _elementary(x).acos()
+
+
+def sinh(x) -> Real | Complex:
+    return _elementary(x).sinh()
+
+
+def cosh(x) -> Real | Complex:
+    return _elementary(x).cosh()
+
+
+def tanh(x) -> Real | Complex:
+    return _elementary(x).tanh()
