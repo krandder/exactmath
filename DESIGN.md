@@ -1,0 +1,153 @@
+# Exact elementary reals
+
+## Contract
+
+A number is a closed, finite expression. Inputs are integers, exact rationals,
+selected roots of integer polynomials, and π. Operations include field
+arithmetic, real radicals, exp, positive log, circular and inverse circular
+functions. Complex arithmetic uses pairs of reals, with explicit principal
+branches. Every operation must either keep a defined expression, report a
+domain error or propagate a resource failure. A failed search is never a
+mathematical answer. The library targets arbitrary working precision subject
+to machine resources. It gives no uniform time bound.
+
+There are two independent ways to finish a comparison. An outward enclosure
+strictly separating the difference from zero proves its sign. A polynomial
+identity, with its hypotheses checked at the selected branches, proves zero.
+We use the complex Schanuel statement only to establish that this search
+terminates for every input in the fragment. No returned sign relies on a
+numerical independence guess or on acceptance of a new manuscript.
+
+## Stack and numerical invariants
+
+Use Python for expression graphs, proof search, certificates and the public
+API, with FLINT/Arb for native multiprecision arithmetic, root isolation,
+factorization and lattice reduction. Use exact sparse polynomials for
+elimination. Check enclosures with independent MPFR directed rounding.
+The numerical backend uses a dyadic midpoint with an outward dyadic radius.
+Each elementary operation encloses its image on the entire input interval.
+Export both endpoints rounded outwards. Keep the binary exponent separate
+when magnitude alone decides overflow or underflow.
+
+* Evaluate each shared node once per precision. Increase precision until
+  separation, an exact witness or the requested output accuracy is reached.
+* A ball overlapping a pole or a cut may be inconclusive. Resolve domain
+  conditions by exact decisions on smaller expressions. Replace exact zero
+  radicands and inverse-function endpoints before taking singular derivatives.
+* Serialize changes of the native precision context and restore on exceptions.
+  Never pass through machine floating point when constructing a rational.
+* An algebraic constant carries its irreducible primitive polynomial and a
+  certified isolating box. Use resultants for arithmetic, square-free
+  factorization and isolation for conjugate separation. Refine the source
+  boxes and select the unique candidate overlapping the image. This proves
+  the chosen root without rounding it to a nearby root.
+
+## A constructive Richardson-style tower decision
+
+Lower the validated DAG in topological order to rational functions over
+Q(i). Adjoin a variable for each algebraic root and for the unknown member
+of each pair (z,w) with w = exp(z). For exp, z already belongs to the
+previous field. For log, w does. Encode π by (iπ,−1), sin and cos by
+exp(ix) and its inverse, and atan by (2i atan x,(1+ix)/(1−ix)).
+Track numerical enclosures of the actual variables alongside this formal
+calculation. All rational function denominators must be nonzero by construction.
+
+At each stage keep an ideal J generated **only by proved equations**. For
+an algebraic root insert its defining polynomial with denominators cleared.
+For a new exponential pair look for integers a > 0,b₁,…,bₘ with
+
+    a z + Σ bⱼ zⱼ = 0.
+
+LLL on rounded real and imaginary coordinates can suggest short relations.
+Dovetail it with exhaustive enumeration of primitive integer vectors of
+increasing height. An enclosure test may reject a candidate. Accept one
+only with the following exact evidence in the preceding tower.
+
+* For exp, prove the displayed linear equation by polynomial arithmetic.
+  Then insert the binomial wᵃ ∏ wⱼ^bⱼ = 1 after clearing negative powers.
+* For log, prove wᵃ ∏ wⱼ^bⱼ = 1 by polynomial arithmetic. The displayed
+  linear form is now in 2πi Z. A certified imaginary part strictly between
+  −6 and 6 forces winding number zero. Insert the linear equation.
+* An unresolved pair contributes no equation. A later pass can retry
+  earlier proposals with more precision and more proved equations.
+
+### Why polynomial membership must be local
+
+Let P be the numerator to test, and p the kernel of evaluation at the
+actual tuple. A defining polynomial need not stay irreducible over the
+earlier field. Requiring membership in J alone can miss a true zero on
+the selected branch. Search for a witness
+
+    H P = Σ Aⱼ Gⱼ,     Gⱼ ∈ J,     H(actual tuple) ≠ 0.
+
+Use exact Gröbner reduction with tracked coefficients and generators of
+the ideal quotient J:P. Check the displayed identity coefficient by
+coefficient. Certify H ≠ 0 by a real or imaginary interval excluding zero.
+This also handles conjugates and unrelated presentations of the same root.
+The simple case H = 1 is a useful fast path. For a missing witness,
+refine and retry. No negative conclusion is drawn from a remainder.
+
+### Termination argument, conditional on complex Schanuel
+
+After all true dependencies on predecessors have been discovered, the
+transcendence degree of each prefix is its rational exponent rank r.
+Indeed a dependent pair adds at most an algebraic element, and an
+independent pair adds at most one transcendental element. Schanuel applied
+to a basis gives the reverse inequality, so the new member of each
+independent pair is transcendental over the preceding field.
+
+Inductively J localized at p equals p localized at p. Modulo the earlier
+localized ideal the coefficient ring is the field of actual earlier
+values. For a transcendental step there is no new kernel. At an algebraic
+step the inserted polynomial has a simple root at the selected value.
+Its derivative there is nonzero by separability, by a nonzero radicand or
+exponential, or by the nonzero linear coefficient. Localizing inverts all
+other factors, leaving the minimal polynomial. This proves the induction.
+Thus every true polynomial zero admits the witness above. At least one
+generator of J:P must evaluate nonzero if any element does. Its enclosure
+eventually separates. This argument also proves, by induction on the
+prefix, that every necessary dependence will eventually be certified.
+Fair enumeration and refinement give termination for both outcomes.
+
+This triangular argument replaces a general differential-algebra solver.
+It needs no oracle for rational independence and no complexity bound for
+linear forms in logarithms. General implicit equations, arbitrary programs,
+unrestricted variable functions and constants such as Euler's gamma and
+ζ(3) are outside this contract.
+
+## Output proofs
+
+Scale by exact radix powers. Refine until the enclosing endpoints round to
+the same integer or until a single boundary remains. In the second case
+compare exactly to that rational boundary, including even parity on ties.
+Expose both fractional-place and significant-digit output. Use the same
+principle on the binary lattice with precision 24 or 53, a fixed subnormal
+step below the first normal, and a virtual next binade at overflow.
+Return bits directly, without intermediate binary64 rounding. Mathematical
+zero has positive sign. Preserve the sign of a nonzero input rounding to
+zero. Support nearest-even and all three directed modes.
+
+## Milestones and proof obligations
+
+1. Check dyadic bounds, interval images, precision restoration and MPFR
+   differentials for arithmetic, radicals, exp/log, sin/cos, atan and π.
+2. Check algebraic root counts, multiplicities, conjugates, exact arithmetic,
+   polynomial evaluation, independent root isolation and branch selection.
+3. Check DAG domain semantics, witness replay and rejection, exhaustive
+   fallback without LLL, nested exponentials, logs, roots, winding and trig.
+4. Check rational ties in even and odd radices, hidden ties, adjacent floats,
+   subnormals, carry, overflow and sign against exact or independent oracles.
+5. Package the library, CLI and benchmark. Stress high precision, ill
+   conditioning, deep sharing and malformed input. Record measured results
+   and remaining limitations in STATUS.md at each milestone.
+
+## References
+
+* D. Richardson, “How to recognize zero”, Journal of Symbolic Computation
+  24 (1997), 627–645. The local-ideal construction above specifies the
+  variant implemented here.
+* [Complex Schanuel statement and December 2026 manuscript](https://github.com/openai/math/tree/main/preprints/Schanuels-conjecture-December-11-2026).
+  This project does not verify that manuscript.
+* [FLINT real balls](https://flintlib.org/doc/arb.html),
+  [complex root isolation](https://flintlib.org/doc/acb_poly.html) and
+  [MPFR rounding semantics](https://www.mpfr.org/mpfr-current/mpfr.html).
