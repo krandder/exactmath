@@ -2,6 +2,7 @@
 
 from .algebraic import Algebraic, RootBox, resultant, square_free, subresultants
 from .ball import Ball, Dyadic, Indeterminate
+from .calculator import calc
 from .complex import Complex, i
 from .decision import Decision
 from .isolation import real_roots
@@ -45,6 +46,7 @@ __all__ = [
     "acos",
     "asin",
     "atan",
+    "calc",
     "cmp",
     "cos",
     "cosh",

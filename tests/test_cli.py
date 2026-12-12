@@ -46,7 +46,7 @@ def test_parser(text, expected):
         "",
         "1.foo",
         "10 20",
-        "2pi",
+        "2pi3",
         "pi()",
         "((2+3)",
         "2+",

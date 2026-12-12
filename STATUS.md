@@ -115,3 +115,17 @@ isolation. Speculative refinement before elimination now targets large
 inputs. The close-roots test exposed unnecessary bisection after interval
 Newton had already certified a convergent result. After the fix its runtime
 fell from 8.01 s to below the slowest eight tests (0.44 s on this run).
+
+## Calculator • ordinary notation and exact reuse
+
+`.venv/bin/pytest -q --durations=6` passed **372 tests** in 11.18 s.
+Ruff passed. `calc("15% of 80")` returns "12" and `calc("0.1 + 0.2 = 0.3")`
+returns True. Tested pasted math symbols, degree angles, superscripts,
+implicit multiplication, negative inputs, typo hints, scripted input,
+JSON and proof replay for comparisons. The interactive prompt keeps the
+previous exact value as `ans` across errors and display changes. A session
+showing 1/3 as 0.33 still gives 1.00 when multiplying ans by 3.
+The default decimal display now uses 20 significant digits for nonterminating
+values and scientific notation for extreme magnitudes. Use --places to set
+a fixed decimal scale. The display is a string. Use parse to keep an exact
+value in Python.
