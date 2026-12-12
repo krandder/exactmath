@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "schanuel-math"
 version = "0.1.0"
 description = "Certified elementary reals with exact comparison and rounding"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["python-flint>=0.9,<0.10", "sympy>=1.14,<1.15"]
 
@@ -16,7 +17,11 @@ schanuel = "schanuel.cli:main"
 schanuel = ["static/*.html", "static/*.css", "static/*.js"]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "hypothesis>=6", "gmpy2>=2.2", "ruff>=0.11"]
+test = ["pytest>=8", "hypothesis>=6", "gmpy2>=2.2", "ruff>=0.11", "coverage>=7", "build>=1"]
+browser = ["playwright>=1.50"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

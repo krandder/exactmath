@@ -1,0 +1,241 @@
+# Schanuel
+
+A calculator and Python library that keep the full value of a calculation
+until you choose how to display it. Decimal input is exact. You can ask for
+two decimal places, thousands of digits, or a yes/no answer about two
+numbers that look identical on screen.
+
+```text
+0.1 + 0.2 = 0.3               Yes
+15% of 86.40                  12.96
+√(3² + 4²)                    5
+1/3 > 0.33333333333333333333  Yes
+```
+
+## Start here
+
+From this checkout, use Python 3.11 or newer and a platform with a
+`python-flint` wheel. Install once into a virtual environment.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+schanuel --web
+```
+
+Open the local address printed in the terminal on the same computer.
+Type a calculation and press Enter. Choose the number of decimal places
+under the display. **Exact** means the digits shown equal the original
+value. **Rounded** means the display changed the value. The **Ans** key
+reuses the full calculation. Try showing `1 ÷ 3` to two places, then press
+`× 3 =`. The answer is `1.00`.
+
+The calculator runs locally with no external scripts or services. History
+lives in the open page. Ctrl+C in the terminal stops the server. On Windows,
+activate the environment with `.venv\Scripts\Activate.ps1` in PowerShell.
+
+### Prefer a terminal?
+
+Run `schanuel` to start a prompt. Type `help`, `places 2`, `auto` or `quit`.
+Use `ans` in the next line to reuse the last exact number. You can also
+pass a quoted expression or pipe one calculation per line.
+
+```sh
+schanuel '19.99 × (1 + 7.5%)' --places 2
+schanuel 'sin(30°) = 1/2'
+schanuel 'pi' --places 100
+schanuel 'exp(pi*sqrt(163))' --compare 262537412640768744
+schanuel 'pi' --f32
+schanuel --demo
+```
+
+| To write | Type |
+| --- | --- |
+| Multiplication and division | `2 × 3`, `2*3`, `2π`, `2(3+4)`, `7/8` or `7 ÷ 8` |
+| Powers and roots | `2^10`, `2**10`, `2¹⁰`, `√9`, `sqrt(9)` or `root(27, 3)` |
+| Percentages | `15% of 80` means `0.15 × 80`. For a 15% increase use `80 × (1 + 15%)`. |
+| Angles | `sin(30°)` uses degrees. `sin(pi/6)` uses radians. |
+| Logarithms | `ln(x)` and `log(x)` are natural logs. `log(8, 2)` is base two. |
+| Common functions | `abs`, `min`, `max`, `floor`, `ceil`, `round` and `hypot` |
+| A comparison | `=`, `!=`, `<`, `<=`, `>` or `>=`. Use one comparison per line. |
+
+Parentheses control grouping. Powers associate to the right. Implicit
+multiplication has the same priority as `*` and `/`, so `2/3π` means
+`(2/3) × π`. Use `2/(3π)` for the other grouping. Decimal rounding uses
+nearest with ties to even unless you choose another mode.
+
+## Python in three levels
+
+**Get a display or a yes/no answer** with `calc`. Use named values to reuse
+a formula. Strings supplied as values must be numeric literals.
+
+```python
+from schanuel import calc
+
+assert calc("0.1 + 0.2") == "0.3"
+assert calc("sin(30°) = 1/2") is True
+assert calc("price * (1 + tax)", price="19.99", tax="0.075", places=2) == "21.49"
+```
+
+**Keep an exact value** with `parse` or `Real`. A displayed string is for
+reading. Reusing the exact number avoids accumulating rounding error.
+
+```python
+from decimal import Decimal
+from schanuel import Real, parse, pi, sqrt
+
+third = parse("1 / 3")
+assert f"{third:.2f}" == "0.33"
+assert third * 3 == 1
+assert sqrt(2) ** 2 == 2
+assert Real(Decimal("2.675")).to_fixed(2) == "2.68"
+area = parse("pi * radius²", radius="2.5")
+assert area == pi * Real("6.25")
+assert f"{area:.3f}" == "19.635"
+```
+
+Integers, `Fraction`, finite `Decimal` and numeric strings are exact.
+In ordinary Python, `1/3` and `0.1` are already binary floats. Write
+`Real(1)/3` or `Real("0.1")` instead. To preserve the precise binary value of
+a measured float use `Real.from_float(x)`. Nonfinite input is rejected.
+
+**Choose a numerical contract** when writing software. The same number
+supports certified enclosures, exact order, fixed places, significant
+digits and direct conversion to IEEE binary formats.
+
+```python
+from schanuel import Ordering, Rounding, log, pi
+
+assert pi.cmp(3) is Ordering.Greater
+assert pi.to_fixed(16, radix=16) == "3.243f6a8885a308d3"
+assert pi.to_scientific(12) == "3.14159265359e+0"
+assert pi.to_f32_bits() == 0x40490FDB
+assert pi.to_f64_bits() == 0x400921FB54442D18
+assert pi.shortest_f32() == "3.1415927"
+assert pi.to_f64(Rounding.TOWARD_NEGATIVE) <= pi.to_f64(Rounding.TOWARD_POSITIVE)
+
+difference = log(2) + log(3) - log(6)
+assert difference.try_sign(max_bits=256) is None
+assert difference.sign() == 0
+```
+
+`try_sign` and `try_cmp` use only interval evaluation and return `None`
+when the specified working precision is inconclusive. Check explicitly for
+`None` because `Ordering.Equal` is numerically zero. The precision budget
+does not cap time spent building the expression, checking domains or in
+native root isolation. The regular `sign`, `cmp` and comparison operators
+also search for exact zero proofs.
+
+| Operation | Guarantee |
+| --- | --- |
+| `x.enclose(bits)` | A closed dyadic interval at the requested working precision, increasing it if needed to resolve partial operations |
+| `x.ball(bits)` | Width at most 2⁻ᵇⁱᵗˢ × max(1, abs(x)). Use `.lo` and `.hi` for rational endpoints or `.lower` and `.upper` for compact dyadics. |
+| `x.to_fixed(n, radix, mode)` | Exactly n fractional places in base 2 through 36 |
+| `x.to_scientific(n, radix, mode)` | n significant digits. Nondecimal output uses `@` followed by a decimal exponent. |
+| `exact_rational(Fraction(1, 6))` | The exact recurring decimal `0.1(6)` |
+| `x.to_f32_bits(mode)` and `x.to_f64_bits(mode)` | Direct encoding, including ties, subnormals and overflow |
+| `x.to_f32(mode)` and `x.to_f64(mode)` | A Python float holding the rounded value. Binary32 is widened exactly after rounding. |
+| `x.shortest_f32()` and `x.shortest_f64()` | Fewest significant decimal digits for nearest-even round-trip of the selected floating-point value |
+
+The five `Rounding` modes are `NEAREST_EVEN`, `NEAREST_AWAY`,
+`TOWARD_ZERO`, `TOWARD_POSITIVE` and `TOWARD_NEGATIVE`. Use the matching
+lowercase hyphenated name with `--mode`. A negative nonzero that underflows
+to zero keeps its sign. Mathematical zero normally outputs +0. A negative
+zero literal, unary minus on zero or an imported −0.0 can carry a minus
+sign for display and conversion. Exact real arithmetic does not emulate a
+sequence of floating-point operations or IEEE status flags.
+
+### Polynomial roots and complex numbers
+
+```python
+from schanuel import Complex, exp, i, log, pi, real_roots
+
+((r, multiplicity),) = real_roots([-pi, -1, 0, 0, 0, 1])
+assert multiplicity == 1 and r**5 == r + pi
+assert r.to_fixed(8) == "1.35048396"
+assert exp(i*pi) == -1
+assert log(Complex(-1)) == i*pi
+```
+
+Coefficients run from the constant term upwards. `real_roots` returns
+distinct roots in rising order with multiplicities. Coefficients may be
+earlier exact real expressions. `alg(0, -pi, -1, 0, 0, 0, 1)` selects the
+first real root in the calculator. `Algebraic.roots` includes complex roots
+of integer polynomials. Complex logarithms use principal argument in
+(−π, π]. Real logarithms require a positive argument. Choose `Complex`
+explicitly to leave the real domain.
+
+### Save and check evidence
+
+```python
+from schanuel import Decision, log
+
+x = log(2) + log(3) - log(6)
+evidence = x.decide().to_json()
+assert Decision.from_json(x, evidence).sign == 0
+```
+
+```sh
+schanuel 'log(2)+log(3) = log(6)' --certificate > proof.json
+schanuel 'log(2)+log(3) = log(6)' --verify proof.json
+```
+
+The checker recomputes the interval and checks every supplied polynomial
+identity and branch condition. A comparison certificate proves the sign of
+the difference. The expression is provided separately. Use `--proof` for
+a summary and `--json` for machine-readable results. Certificates are
+versioned and may depend on the numerical library version. Treat a large
+or untrusted certificate like a computational workload.
+
+## Where the guarantees end
+
+Values are finite expressions built from rationals, algebraic roots,
+field operations, π, exponential and logarithmic functions, trigonometry,
+inverse trigonometry and their implemented combinations. A parser variable
+must already have a value. Arbitrary user functions, implicit transcendental
+equations, Euler’s constant and ζ(3) are outside this language.
+
+A strict interval separation proves a sign. A zero needs either an exact
+singleton, an algebraic calculation or a checked identity on the selected
+branch. **Termination of the general identity search is conditional on
+complex Schanuel.** Returned answers rely on exact identities and certified
+bounds. This project has not independently verified the cited manuscript.
+The proof checker shares code and dependencies with the solver. The
+implementation has tests and a mathematical design argument, with no
+formal verification or independent audit.
+
+Precision grows on demand. Memory, time and native machine limits still
+apply. Large elimination problems, close conjugates and very long outputs
+can be expensive. The Python API has no fixed precision ceiling or
+wall-clock guarantee. The web UI limits each calculation to 15 seconds,
+10,000 fractional places and, on Linux, 768 MiB of address space. It
+returns an error when it cannot produce a verified answer. The local
+calculator is intended for one computer. Avoid exposing it to a network.
+
+FLINT uses an ambient precision context. Calls through the library
+coordinate changes with a lock. Avoid concurrently changing `flint.ctx`
+from outside the library. Separate processes are appropriate for CPU-bound
+parallel work. For unfamiliar inputs, isolate evaluation and set resource
+limits. The parser uses a dedicated grammar with no Python `eval`.
+
+## Verification and further reading
+
+```sh
+python -m pip install -e '.[test]'
+python -m pytest -q
+python examples/recipes.py
+python benchmarks/stress.py
+python benchmarks/bench.py --repeats 9
+```
+
+For optional browser checks, install `.[browser]` and run
+`python -m playwright install chromium`. Start `schanuel --web`, then pass
+its printed URL to `python tests/browser_smoke.py URL`.
+
+[DESIGN.md](DESIGN.md) gives the tower construction, termination argument
+and evidence model. [STATUS.md](STATUS.md) records the test runs and known
+limits. [The recipes](examples/recipes.py) show compounding, a geometric
+orientation predicate, a double-rounding trap and polynomial roots.
+[Benchmark data](benchmarks/results.json) records the environment, batch
+sizes and warm timings.

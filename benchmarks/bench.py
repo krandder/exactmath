@@ -13,7 +13,7 @@ from time import perf_counter_ns
 import flint
 import sympy
 
-from schanuel import Real, atan, cos, exp, log, pi, sqrt
+from schanuel import Decision, Real, atan, calc, cos, exp, log, pi, real_roots, sqrt
 from schanuel.decision import sign
 
 
@@ -31,6 +31,10 @@ def workloads() -> dict[str, tuple[Callable, int]]:
     hard = exp(log(1 + q(1, 2**53)) + q(1, 2**4096))
     tiny = logs + q(1, 2**10000)
     expr = exp(pi * sqrt(163))
+    certificate = logs.decide().to_json()
+    ((quintic, _),) = real_roots([-pi, -1, 0, 0, 0, 1])
+    assert quintic**5 - quintic == pi
+    assert Decision.from_json(logs, certificate).sign == 0
     assert all(
         x.decide().verify(x) and x.sign() == 0 for x in (logs, radicals, machin, fifth, deep)
     )
@@ -44,11 +48,18 @@ def workloads() -> dict[str, tuple[Callable, int]]:
 
     # Call decide() directly for proof benchmarks to bypass the sign cache.
     return {
+        "price with tax, parse and format": (
+            lambda: calc("price * (1 + tax)", price="19.99", tax="0.075", places=2),
+            200,
+        ),
+        "compare pi with 22/7 by intervals": (lambda: pi.try_cmp(q(22, 7)), 200),
         "enclose exp(pi*sqrt(163)), 4096 bits": (lambda: expr.enclose(4096), 50),
         "nearest binary64 of pi": (pi.to_f64_bits, 500),
         "nearest binary32 of 1/10": (Real("0.1").to_f32_bits, 500),
         "pi, 10000 fractional places": (lambda: pi.to_fixed(10000), 3),
         "prove log product": (logs.decide, 3),
+        "replay log product from JSON": (lambda: Decision.from_json(logs, certificate), 3),
+        "quintic over pi, 50 fractional places": (lambda: quintic.to_fixed(50), 20),
         "prove nested radical": (radicals.decide, 2),
         "prove Machin formula": (machin.decide, 2),
         "prove cos(pi/5)": (fifth.decide, 2),

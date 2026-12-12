@@ -195,3 +195,37 @@ are stored as a rational times a compact power. Scaling, cancellation,
 ties, significant digits and both IEEE encodings were tested with positive
 and negative exponents through 2^70. Symbolic expansion and full fixed-place
 output can still require enormous memory for general expressions.
+
+## Distribution and final verification
+
+Both stress seeds passed again on the compact-scale implementation. The
+first run took 11.203 s and the second took 16.665 s. Together they checked
+400,000 MPFR encodings, 600 generated zero certificates and 55 nonzero
+perturbations. No discrepancies were observed. The latest nine-batch warm
+benchmark ran separately from the local tests. See benchmarks/results.json
+for the full data and batch sizes.
+
+| Operation | Median per call |
+| --- | ---: |
+| Parse a price, apply a tax rate and format two places | 0.113 ms |
+| Compare π with 22/7 using intervals | 0.063 ms |
+| Round π to binary64 | 0.027 ms |
+| Print 10,000 fractional places of π | 3.953 ms |
+| Prove log(2) + log(3) = log(6) | 8.574 ms |
+| Replay that identity from JSON | 5.876 ms |
+| Print 50 fractional places of the isolated quintic root | 0.299 ms |
+| Separate an exact log identity perturbed by 2⁻¹⁰⁰⁰⁰ | 0.120 ms |
+| Round the binary64 case perturbed at bit 4,096 | 0.726 ms |
+
+These are observations on a shared x86-64 Linux machine with Python 3.12.3,
+FLINT 3.6.0 and SymPy 1.14.0. Host load varies. These samples do not bound
+worst-case proof time.
+
+`python -m build --no-isolation` built a source archive and wheel. A fresh
+virtual environment outside the repository installed the wheel and runtime
+dependencies. Both pip checks passed. All five Python guide examples, the
+recipes, all seven CLI demonstrations and JSON proof replay passed in that
+environment. The installed graphical calculator passed the same four
+Chromium viewports, including keyboard, simulated touch and clipboard use.
+The environment used Linux. macOS, Windows and physical touch hardware
+were not tested. The library has no external deployment or package release.
