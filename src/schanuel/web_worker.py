@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 import sys
 
-from flint import fmpz
-
 from .calculator import automatic, explain_error
 from .parser import Comparison, query
 from .real import Real
@@ -40,10 +38,7 @@ def calculate(expression: str, places: int | None = None) -> dict:
         text = item.to_fixed(places)
     else:
         text = automatic(item)
-    body, _, power = text.partition("e")
-    shown = Real(body)
-    if power:
-        shown *= Real(10) ** int(fmpz(power.removeprefix("+")))
+    shown = Real(text)
     result = {"result": text, "exact": item == shown}
     if (
         (q := item.rational) is not None

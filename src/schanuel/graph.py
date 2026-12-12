@@ -41,6 +41,29 @@ def constant(q: Fraction | int) -> Node:
     return node("q", data=Fraction(q))
 
 
+def scaled_rational(n: Node, radix: int) -> tuple[Fraction, int] | None:
+    """Recognize q * radix**k without expanding the potentially huge power."""
+    sign = 1
+    if n.op == "neg":
+        n, sign = n.args[0], -1
+    factor = 1
+    if n.op == "mul":
+        a, b = n.args
+        if a.op == "q":
+            factor, n = a.data, b
+        elif b.op == "q":
+            factor, n = b.data, a
+        else:
+            return None
+    direction = 1
+    if n.op == "div" and n.args[0].op == "q":
+        factor *= n.args[0].data
+        n, direction = n.args[1], -1
+    if n.op == "pow" and n.args[0].op == "q" and n.args[0].data == radix:
+        return Fraction(sign * factor), direction * n.data
+    return None
+
+
 def ordered(root: Node) -> tuple[Node, ...]:
     """Iterative postorder, once per shared node, even for deep inputs."""
     seen = set()

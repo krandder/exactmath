@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from flint import fmpz
 
 from .ball import workprec
+from .graph import scaled_rational
 from .rounding import Rounding, _BinaryFormat, round_int
 
 if TYPE_CHECKING:
@@ -68,6 +69,12 @@ def scientific(x: Real, digits: int, radix: int, mode: Rounding) -> str:
 
     _validate(radix, digits, 1)
     mode = Rounding(mode)
+    offset = 0
+    if scaled := scaled_rational(x._node, radix):
+        # Exact scale cancellation matters at decimal halfway points. Never
+        # expand a billion-place power just to round the leading digits.
+        coefficient, offset = scaled
+        x = Real(coefficient)
     s = x.sign()
     k, n = 0, 0
     if s:
@@ -76,6 +83,7 @@ def scientific(x: Real, digits: int, radix: int, mode: Rounding) -> str:
         if abs(n) == radix**digits:
             k += 1
             n //= radix
+    k += offset
     mantissa = _digits(abs(n), radix).zfill(digits)
     if digits > 1:
         mantissa = mantissa[:1] + "." + mantissa[1:]

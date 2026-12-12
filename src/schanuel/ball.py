@@ -49,6 +49,12 @@ def rational(value: Scalar) -> Fraction:
     if re.fullmatch(r"[+-]?[0-9]+/[0-9]+", text):
         a, b = text.removeprefix("+").split("/")
         return Fraction(int(fmpz(a)), int(fmpz(b)))
+    n, k = decimal_parts(text)
+    return Fraction(n * 10**k) if k >= 0 else Fraction(n, 10 ** (-k))
+
+
+def decimal_parts(text: str) -> tuple[int, int]:
+    """Exact signed integer and decimal scale, without expanding the power."""
     match = re.fullmatch(r"([+-]?)((?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+))(?:[eE]([+-]?[0-9]+))?", text)
     if not match:
         raise ValueError("invalid rational or decimal literal")
@@ -56,11 +62,11 @@ def rational(value: Scalar) -> Fraction:
     whole, _, tail = mantissa.partition(".")
     n = int(fmpz(whole + tail))
     if not n:
-        return Fraction(0)
+        return 0, 0
     if sign == "-":
         n = -n
-    k = int(power or 0) - len(tail)
-    return Fraction(n * 10**k) if k >= 0 else Fraction(n, 10 ** (-k))
+    k = int(fmpz((power or "0").removeprefix("+"))) - len(tail)
+    return n, k
 
 
 def _arb(q: Fraction) -> arb:

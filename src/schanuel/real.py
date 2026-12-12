@@ -13,9 +13,18 @@ from typing import TYPE_CHECKING
 from flint import fmpz
 
 from .algebraic import Algebraic
-from .ball import Ball, Scalar, rational, workprec
+from .ball import Ball, Scalar, decimal_parts, rational, workprec
 from .decision import Decision, decide, sign, try_sign
-from .graph import Node, algebraic_value, constant, describe, evaluated, node, ordered
+from .graph import (
+    Node,
+    algebraic_value,
+    constant,
+    describe,
+    evaluated,
+    node,
+    ordered,
+    scaled_rational,
+)
 from .rounding import BINARY32, BINARY64, Rounding, round_int
 
 if TYPE_CHECKING:
@@ -65,6 +74,15 @@ class Real:
             if not value.is_real:
                 raise DomainError("nonreal algebraic input requires Complex")
             n = constant(value.rational) if value.rational is not None else node("alg", data=value)
+        elif isinstance(value, (str, Decimal)) and "e" in str(value).lower():
+            m, power = decimal_parts(str(value).strip())
+            if abs(power) > 250_000:
+                # Keep very large scientific literals in normalized form.
+                # Only the digits actually supplied require storage.
+                shift = len(fmpz(abs(m)).str()) - 1
+                n = _times_ten(Fraction(m, 10**shift), power + shift)._node
+            else:
+                n = constant(Fraction(m) * Fraction(10) ** power)
         else:
             n = constant(rational(value))
         object.__setattr__(self, "_node", n)
@@ -285,6 +303,13 @@ class Real:
             and rhs._node.args[0] is self._node
         ):
             return Real(0)
+        if a is None and b is None and (left := scaled_rational(self._node, 10)):
+            right = scaled_rational(rhs._node, 10)
+            if right and abs(left[1] - right[1]) <= 1024:
+                power = min(left[1], right[1])
+                return _times_ten(
+                    left[0] * 10 ** (left[1] - power) + right[0] * 10 ** (right[1] - power), power
+                )
         return Real._new("add", self, rhs)
 
     __radd__ = __add__
@@ -312,6 +337,10 @@ class Real:
             return self
         if a is not None and b is not None:
             return Real(a * b)
+        left = (a, 0) if a is not None else scaled_rational(self._node, 10)
+        right = (b, 0) if b is not None else scaled_rational(rhs._node, 10)
+        if left and right:
+            return _times_ten(left[0] * right[0], left[1] + right[1])
         return Real._new("mul", self, rhs)
 
     __rmul__ = __mul__
@@ -328,6 +357,9 @@ class Real:
             return Real(0)
         if (b := rhs.rational) is not None:
             return self * (1 / b)
+        left = (self.rational, 0) if self.rational is not None else scaled_rational(self._node, 10)
+        if left and (right := scaled_rational(rhs._node, 10)):
+            return _times_ten(left[0] / right[0], left[1] - right[1])
         return Real._new("div", self, rhs)
 
     def __rtruediv__(self, other):
@@ -427,6 +459,19 @@ class Real:
 
     def tanh(self) -> Real:
         return self.sinh() / self.cosh()
+
+
+def _times_ten(q: Fraction, exponent: int) -> Real:
+    if not q:
+        return Real(0)
+    if abs(exponent) <= 250_000:
+        return Real(q * Fraction(10) ** exponent)
+    # Build the compact form directly. The only denominator introduced
+    # here is a power of the strictly positive integer 10.
+    scale = Real._new("pow", Real(10), data=abs(exponent))
+    if exponent < 0:
+        scale = Real._new("div", Real(1), scale)
+    return scale if q == 1 else Real._new("mul", Real(q), scale)
 
 
 pi = Real._new("pi")

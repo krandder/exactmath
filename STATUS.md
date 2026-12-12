@@ -185,3 +185,13 @@ in 0.40 s after warmup. A nonrational log example still exercises unbounded
 integer enumeration. An additional independent directed MPFR oracle
 enclosed 96 compositions of sqrt, sin, log, exp and division and checked
 768 corresponding binary encodings.
+
+## Compact decimal scales
+
+The coverage run passed **457 tests** in 51.03 s with **93%** combined
+line and branch coverage. The 22 decimal-scale tests also passed under a
+900 MiB address-space cap. Scientific literals such as 1.25e-10000000000
+are stored as a rational times a compact power. Scaling, cancellation,
+ties, significant digits and both IEEE encodings were tested with positive
+and negative exponents through 2^70. Symbolic expansion and full fixed-place
+output can still require enormous memory for general expressions.
