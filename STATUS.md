@@ -47,3 +47,20 @@ The solver now tries lower-degree relations first. Worst-case elimination
 and exhaustive search remain expensive. Termination for arbitrary finite
 inputs in the documented fragment is conditional on complex Schanuel.
 Each accepted proof uses only exact identities and certified enclosures.
+
+## Phase 4 • exact comparison, formatting and IEEE 754
+
+`.venv/bin/pytest -q --durations=8` passed **189 tests** in 7.26 s.
+Ruff passed. Direct binary32 and binary64 encoders support nearest-even,
+nearest-away, toward zero and both directed modes. Tests include 10,000
+seeded rational conversions and 1,536 elementary-function conversions
+against MPFR, every normal binade transition, both signs around midpoint
+ties, subnormal and overflow boundaries, and a binary32 double-rounding
+trap. Exact real zero encodes as +0. Negative nonzero underflow retains −0.
+
+Fixed-place and significant-digit output support bases 2 through 36.
+The first 12,000 fractional places of π, rounded, agreed with both
+directed MPFR bounds. Recurring rationals and shortest nearest-even
+round-trip strings are available. Scientific output handles exp(±10^10)
+without materializing the full integer. Fixed output and recurring
+expansions can be inherently large.

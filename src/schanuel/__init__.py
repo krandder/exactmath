@@ -4,6 +4,7 @@ from .algebraic import Algebraic, RootBox, resultant, square_free, subresultants
 from .ball import Ball, Dyadic, Indeterminate
 from .complex import Complex, i
 from .decision import Decision
+from .printing import exact_rational
 from .real import (
     DomainError,
     Ordering,
@@ -25,6 +26,7 @@ from .real import (
     tan,
     tanh,
 )
+from .rounding import Rounding
 
 __all__ = [
     "Algebraic",
@@ -37,6 +39,7 @@ __all__ = [
     "Ordering",
     "Real",
     "RootBox",
+    "Rounding",
     "acos",
     "asin",
     "atan",
@@ -44,6 +47,7 @@ __all__ = [
     "cos",
     "cosh",
     "e",
+    "exact_rational",
     "exp",
     "i",
     "log",

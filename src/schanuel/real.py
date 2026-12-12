@@ -14,6 +14,7 @@ from .algebraic import Algebraic
 from .ball import Ball, Scalar, rational, workprec
 from .decision import Decision, decide, sign
 from .graph import Node, algebraic_value, constant, describe, evaluated, node, ordered
+from .rounding import BINARY32, BINARY64, Rounding, round_int
 
 if TYPE_CHECKING:
     from .complex import Complex
@@ -120,6 +121,58 @@ class Real:
 
     def cmp(self, other) -> Ordering:
         return Ordering((self - Real(other)).sign())
+
+    def round_int(self, mode: Rounding = Rounding.NEAREST_EVEN) -> int:
+        return round_int(self, mode)
+
+    def __floor__(self) -> int:
+        return self.round_int(Rounding.TOWARD_NEGATIVE)
+
+    def __ceil__(self) -> int:
+        return self.round_int(Rounding.TOWARD_POSITIVE)
+
+    def __int__(self) -> int:
+        return self.round_int(Rounding.TOWARD_ZERO)
+
+    def to_fixed(self, places: int, radix: int = 10, mode: Rounding = Rounding.NEAREST_EVEN) -> str:
+        """Round to exactly places fractional digits in radix 2 through 36."""
+        from .printing import fixed
+
+        return fixed(self, places, radix, mode)
+
+    def to_scientific(
+        self, digits: int, radix: int = 10, mode: Rounding = Rounding.NEAREST_EVEN
+    ) -> str:
+        """Round to digits significant figures with an explicit exponent."""
+        from .printing import scientific
+
+        return scientific(self, digits, radix, mode)
+
+    def to_f32_bits(self, mode: Rounding = Rounding.NEAREST_EVEN) -> int:
+        return BINARY32.bits(self, mode)
+
+    def to_f64_bits(self, mode: Rounding = Rounding.NEAREST_EVEN) -> int:
+        return BINARY64.bits(self, mode)
+
+    def to_f32(self, mode: Rounding = Rounding.NEAREST_EVEN) -> float:
+        """Round directly to binary32 and widen the resulting value exactly."""
+        return BINARY32.as_float(self, mode)
+
+    def to_f64(self, mode: Rounding = Rounding.NEAREST_EVEN) -> float:
+        return BINARY64.as_float(self, mode)
+
+    def __float__(self) -> float:
+        return self.to_f64()
+
+    def shortest_f32(self) -> str:
+        from .printing import shortest
+
+        return shortest(self, BINARY32)
+
+    def shortest_f64(self) -> str:
+        from .printing import shortest
+
+        return shortest(self, BINARY64)
 
     def __bool__(self) -> bool:
         return not self.is_zero()
