@@ -160,7 +160,7 @@ class _BinaryFormat:
         mode = Rounding(mode)
         sign = x.sign()
         if not sign:
-            return 0
+            return self.sign_bit if x._negative_zero else 0
         prefix = self.sign_bit if sign < 0 else 0
         mode = _positive_mode(mode, sign < 0)
         if (q := x.rational) is not None:

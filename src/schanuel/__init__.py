@@ -4,6 +4,7 @@ from .algebraic import Algebraic, RootBox, resultant, square_free, subresultants
 from .ball import Ball, Dyadic, Indeterminate
 from .complex import Complex, i
 from .decision import Decision
+from .parser import parse
 from .printing import exact_rational
 from .real import (
     DomainError,
@@ -51,6 +52,7 @@ __all__ = [
     "exp",
     "i",
     "log",
+    "parse",
     "pi",
     "resultant",
     "root",

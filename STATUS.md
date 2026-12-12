@@ -64,3 +64,29 @@ directed MPFR bounds. Recurring rationals and shortest nearest-even
 round-trip strings are available. Scientific output handles exp(±10^10)
 without materializing the full integer. Fixed output and recurring
 expansions can be inherently large.
+
+## Phase 5 • command line, adversarial tests and benchmarks
+
+`.venv/bin/pytest -q` passed **277 tests**. A separate branch-coverage run
+also passed 277 tests and reported 94% combined coverage. The independent
+module-quotient check agreed on all 50 generated polynomial systems.
+`.venv/bin/python benchmarks/stress.py` with seed 167354 passed **160,000**
+MPFR bit comparisons, 240 generated identity replays and 22 nonzero
+perturbations. The seven examples in `.venv/bin/schanuel --demo` replayed.
+The suite covers 100,000-bit cancellation, argument reduction at 2^50000,
+20 successive exp/log inversions, exact decimal parsing beyond 4,300 digits
+and deliberately malformed input. Signed zero literals and imported −0.0
+now retain their sign on conversion while remaining equal to zero.
+
+A 17-gon cosine identity took about 30 s by general elimination. Exact
+cyclotomic conjugate selection and intermediate minimal polynomials reduced
+a cold decision to about 20 ms. The same optimization skips general
+elimination on the perturbed nonzero case while still requiring a sign ball.
+See benchmarks/results.json for nine-batch measurements. This first run
+overlapped the coverage run. Medians included 5.21 ms for 10,000 decimal
+places of π, 12.19 ms for the logarithm identity and 17.72 ms for the hard
+binary64 conversion. Timings depend on the host and caches.
+
+At this checkpoint, general polynomial roots over earlier transcendental
+expressions remain outside the implemented language. The next extension
+will use square-free factors and Sturm counts to adjoin such real roots.

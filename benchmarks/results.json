@@ -1,0 +1,70 @@
+{
+  "python": "3.12.3",
+  "machine": "x86_64",
+  "python_flint": "0.9.0",
+  "flint": "3.6.0",
+  "sympy": "1.14.0",
+  "repeats": 9,
+  "timings": {
+    "enclose exp(pi*sqrt(163)), 4096 bits": {
+      "median_us": 222.47,
+      "min_us": 105.88,
+      "batch": 50
+    },
+    "nearest binary64 of pi": {
+      "median_us": 52.13,
+      "min_us": 33.71,
+      "batch": 500
+    },
+    "nearest binary32 of 1/10": {
+      "median_us": 3.42,
+      "min_us": 2.69,
+      "batch": 500
+    },
+    "pi, 10000 fractional places": {
+      "median_us": 5205.59,
+      "min_us": 4440.55,
+      "batch": 3
+    },
+    "prove log product": {
+      "median_us": 12190.34,
+      "min_us": 8797.69,
+      "batch": 3
+    },
+    "prove nested radical": {
+      "median_us": 18635.72,
+      "min_us": 17131.69,
+      "batch": 2
+    },
+    "prove Machin formula": {
+      "median_us": 24468.32,
+      "min_us": 22055.27,
+      "batch": 2
+    },
+    "prove cos(pi/5)": {
+      "median_us": 26094.49,
+      "min_us": 19828.29,
+      "batch": 2
+    },
+    "prove eight exp/log inversions": {
+      "median_us": 91164.01,
+      "min_us": 78260.72,
+      "batch": 1
+    },
+    "Ramanujan near-integer sign": {
+      "median_us": 78.17,
+      "min_us": 75.65,
+      "batch": 100
+    },
+    "separate zero + 2^-10000": {
+      "median_us": 46107.17,
+      "min_us": 42158.45,
+      "batch": 1
+    },
+    "binary64, exp near midpoint at 4096 bits": {
+      "median_us": 17717.63,
+      "min_us": 15987.14,
+      "batch": 1
+    }
+  }
+}

@@ -53,6 +53,7 @@ class Real:
     """
 
     _node: Node
+    _negative_zero: bool
     __hash__ = None
 
     def __init__(self, value: Real | Algebraic | Scalar = 0):
@@ -65,17 +66,30 @@ class Real:
         else:
             n = constant(rational(value))
         object.__setattr__(self, "_node", n)
+        # A sign on a zero literal is presentation metadata only. It cannot
+        # change equality, proof search, branch selection or domain checks.
+        negative_zero = (
+            isinstance(value, Real)
+            and value._negative_zero
+            or isinstance(value, str)
+            and n.data == 0
+            and value.strip().startswith("-")
+        )
+        object.__setattr__(self, "_negative_zero", negative_zero)
 
     @classmethod
     def _new(cls, op: str, *args: Real, data=None) -> Real:
         self = object.__new__(cls)
         object.__setattr__(self, "_node", node(op, *(x._node for x in args), data=data))
+        object.__setattr__(self, "_negative_zero", False)
         return self
 
     @classmethod
     def from_float(cls, value: float) -> Real:
         if not isinstance(value, float) or not math.isfinite(value):
             raise DomainError("expected a finite float")
+        if value == 0 and math.copysign(1, value) < 0:
+            return cls("-0")
         return cls(Fraction.from_float(value))
 
     @property
@@ -84,7 +98,7 @@ class Real:
         return self._node.data if self._node.op == "q" else None
 
     def algebraic(self) -> Algebraic:
-        """Evaluate in the algebraic closure if no elementary functions occur."""
+        """Evaluate radicals and circular functions of rational multiples of π exactly."""
         return algebraic_value(self._node)
 
     def enclose(self, bits: int = 128) -> Ball:
@@ -200,22 +214,25 @@ class Real:
         return f"Real({self})"
 
     def __str__(self):
-        return describe(self._node)
+        return "-0" if self._negative_zero else describe(self._node)
 
     def __pos__(self):
         return self
 
     def __neg__(self):
         if (q := self.rational) is not None:
+            if not q:
+                return Real(0 if self._negative_zero else "-0")
             return Real(-q)
         if self._node.op == "neg":
             obj = object.__new__(Real)
             object.__setattr__(obj, "_node", self._node.args[0])
+            object.__setattr__(obj, "_negative_zero", False)
             return obj
         return Real._new("neg", self)
 
     def __abs__(self):
-        return -self if self.sign() < 0 else self
+        return -self if self._negative_zero or self.sign() < 0 else self
 
     def __add__(self, other):
         if not _literal(other):
@@ -223,7 +240,7 @@ class Real:
         rhs = Real(other)
         a, b = self.rational, rhs.rational
         if a == 0:
-            return rhs
+            return Real(0) if b == 0 else rhs
         if b == 0:
             return self
         if a is not None and b is not None:

@@ -195,3 +195,17 @@ def test_shortest_round_trips(fmt):
     assert pi.shortest_f32() == "3.1415927"
     assert exp(1000).shortest_f64() == "inf"
     assert (-exp(-1000)).shortest_f64() == "-0"
+
+
+def test_imported_negative_zero_round_trips_without_affecting_math():
+    for x in (Real.from_float(-0.0), Real("-0.0000"), -Real(0), Real(Real("-0"))):
+        assert x == 0 and x.is_zero() and not x
+        for mode in Rounding:
+            assert x.to_f32_bits(mode) == 0x80000000
+            assert x.to_f64_bits(mode) == 0x8000000000000000
+        assert x.to_fixed(2) == "-0.00"
+        assert x.shortest_f64() == "-0"
+        assert Real(x.shortest_f32()).to_f32_bits() == 0x80000000
+        assert x.to_scientific(3) == "-0.00e+0"
+        assert abs(x).to_f64_bits() == (-x).to_f64_bits() == 0
+    assert (Real(0) - Real(0)).to_f32_bits() == 0

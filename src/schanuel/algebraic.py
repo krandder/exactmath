@@ -14,7 +14,7 @@ from fractions import Fraction
 from functools import lru_cache
 from itertools import combinations
 
-from flint import acb, fmpz_mpoly_ctx, fmpz_poly
+from flint import acb, arb, fmpq, fmpz_mpoly_ctx, fmpz_poly
 
 from .ball import Ball, Scalar, _arb, rational, workprec
 
@@ -144,6 +144,23 @@ class Algebraic:
         """All distinct real roots with multiplicities, in increasing order."""
         return sorted(((x, m) for x, m in cls.roots(coefficients) if x.is_real), key=lambda p: p[0])
 
+    @classmethod
+    def cos_pi(cls, multiple: Scalar) -> Algebraic:
+        """Exact cos(π q) for rational q, selected among cyclotomic conjugates."""
+        q = rational(multiple) % 2
+        # exp(iπq) is a primitive n-th root of unity. If f annihilates
+        # 2 cos(2π/n), then f(2x) annihilates every conjugate cosine.
+        n = (q / 2).denominator
+        p = fmpz_poly.cos_minpoly(n)
+        poly = tuple(int(c) << j for j, c in enumerate(p.coeffs()))
+        a = fmpq(q.numerator, q.denominator)
+        return _select(poly, lambda _: acb(arb.cos_pi_fmpq(a)))
+
+    @classmethod
+    def sin_pi(cls, multiple: Scalar) -> Algebraic:
+        """Exact sin(π q) for rational q."""
+        return cls.cos_pi(Fraction(1, 2) - rational(multiple))
+
     @property
     def rational(self) -> Fraction | None:
         if len(self.polynomial) == 2:
@@ -197,6 +214,8 @@ class Algebraic:
         return self != 0
 
     def __lt__(self, other: Algebraic | Scalar) -> bool:
+        if not isinstance(other, (int, Fraction, str, Algebraic)):
+            return NotImplemented
         rhs = Algebraic(other)
         if not self.is_real or not rhs.is_real:
             raise TypeError("nonreal algebraic numbers are unordered")
@@ -211,12 +230,18 @@ class Algebraic:
             bits *= 2
 
     def __le__(self, other):
+        if not isinstance(other, (int, Fraction, str, Algebraic)):
+            return NotImplemented
         return not Algebraic(other) < self
 
     def __gt__(self, other):
+        if not isinstance(other, (int, Fraction, str, Algebraic)):
+            return NotImplemented
         return Algebraic(other) < self
 
     def __ge__(self, other):
+        if not isinstance(other, (int, Fraction, str, Algebraic)):
+            return NotImplemented
         return not self < other
 
     def __neg__(self) -> Algebraic:
@@ -226,22 +251,30 @@ class Algebraic:
         return _select(p, lambda b: -self._ball(b))
 
     def __add__(self, other: Algebraic | Scalar) -> Algebraic:
+        if not isinstance(other, (int, Fraction, str, Algebraic)):
+            return NotImplemented
         return self._combine(Algebraic(other), "add", operator.add)
 
     __radd__ = __add__
 
     def __sub__(self, other: Algebraic | Scalar) -> Algebraic:
+        if not isinstance(other, (int, Fraction, str, Algebraic)):
+            return NotImplemented
         return self + -Algebraic(other)
 
     def __rsub__(self, other: Scalar) -> Algebraic:
         return -self + other
 
     def __mul__(self, other: Algebraic | Scalar) -> Algebraic:
+        if not isinstance(other, (int, Fraction, str, Algebraic)):
+            return NotImplemented
         return self._combine(Algebraic(other), "mul", operator.mul)
 
     __rmul__ = __mul__
 
     def __truediv__(self, other: Algebraic | Scalar) -> Algebraic:
+        if not isinstance(other, (int, Fraction, str, Algebraic)):
+            return NotImplemented
         rhs = Algebraic(other)
         if not rhs:
             raise ZeroDivisionError("algebraic division by zero")

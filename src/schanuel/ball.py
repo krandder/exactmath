@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import operator
+import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
 from threading import RLock
 
-from flint import arb, ctx, fmpq
+from flint import arb, ctx, fmpq, fmpz
 
 # python-flint exposes one ambient precision. Include restoration in the lock.
 _lock = RLock()
@@ -33,7 +34,26 @@ Scalar = int | str | Fraction
 def rational(value: Scalar) -> Fraction:
     if not isinstance(value, (int, str, Fraction)):
         raise TypeError("expected an integer, Fraction or exact rational/decimal string")
-    return Fraction(value)
+    if not isinstance(value, str):
+        return Fraction(value)
+    text = value.strip()
+    # GMP handles arbitrarily long decimal mantissas without disabling the
+    # interpreter's process-wide guard for base-ten integer conversions.
+    if re.fullmatch(r"[+-]?[0-9]+/[0-9]+", text):
+        a, b = text.removeprefix("+").split("/")
+        return Fraction(int(fmpz(a)), int(fmpz(b)))
+    match = re.fullmatch(r"([+-]?)((?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+))(?:[eE]([+-]?[0-9]+))?", text)
+    if not match:
+        raise ValueError("invalid rational or decimal literal")
+    sign, mantissa, power = match.groups()
+    whole, _, tail = mantissa.partition(".")
+    n = int(fmpz(whole + tail))
+    if not n:
+        return Fraction(0)
+    if sign == "-":
+        n = -n
+    k = int(power or 0) - len(tail)
+    return Fraction(n * 10**k) if k >= 0 else Fraction(n, 10 ** (-k))
 
 
 def _arb(q: Fraction) -> arb:

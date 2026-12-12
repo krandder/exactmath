@@ -30,7 +30,7 @@ def fixed(x: Real, places: int, radix: int, mode: Rounding) -> str:
     """Round to a multiple of radix**(-places), preserving trailing zeros."""
     _validate(radix, places, 0)
     n = round_int(x * radix**places, mode)
-    sign = "-" if n < 0 or (not n and x.sign() < 0) else ""
+    sign = "-" if n < 0 or (not n and (x._negative_zero or x.sign() < 0)) else ""
     digits = _digits(abs(n), radix).zfill(places + 1)
     if places:
         digits = digits[:-places] + "." + digits[-places:]
@@ -80,7 +80,13 @@ def scientific(x: Real, digits: int, radix: int, mode: Rounding) -> str:
     if digits > 1:
         mantissa = mantissa[:1] + "." + mantissa[1:]
     separator = "e" if radix == 10 else "@"
-    return ("-" if s < 0 else "") + mantissa + separator + ("+" if k >= 0 else "") + _digits(k, 10)
+    return (
+        ("-" if x._negative_zero or s < 0 else "")
+        + mantissa
+        + separator
+        + ("+" if k >= 0 else "")
+        + _digits(k, 10)
+    )
 
 
 def exact_rational(q: Fraction, radix: int = 10) -> str:
@@ -116,14 +122,14 @@ def _decimal_text(n: int, k: int) -> str:
     return min((plain, exp), key=len)
 
 
-def shortest(x: Real, fmt: _BinaryFormat) -> str:
-    """Fewest significant decimal digits round-tripping the nearest-even float.
+def shortest(x: Real, fmt: _BinaryFormat, mode: Rounding = Rounding.NEAREST_EVEN) -> str:
+    """Fewest significant decimal digits round-tripping the selected float under nearest-even.
 
     Search the exact rounding cell, checking both sides of its center even at
     asymmetric binade boundaries. Among equal lengths choose the closest
     decimal, then an even last digit.
     """
-    raw = fmt.bits(x)
+    raw = fmt.bits(x, mode)
     sign = "-" if raw & fmt.sign_bit else ""
     code = raw & (fmt.sign_bit - 1)
     if not code:

@@ -9,7 +9,7 @@ from functools import lru_cache
 from threading import RLock
 from weakref import WeakValueDictionary
 
-from flint import arb
+from flint import arb, fmpz
 
 from .algebraic import Algebraic
 from .ball import Indeterminate, _arb, workprec
@@ -108,25 +108,78 @@ def evaluated(nodes: tuple[Node, ...], bits: int) -> tuple[int, dict[Node, arb]]
             bits *= 2
 
 
-@lru_cache(maxsize=256)
-def algebraic_value(root: Node) -> Algebraic:
-    """Evaluate a purely algebraic graph in the exact algebraic closure."""
-    values = {}
+class NonAlgebraicGraph(ValueError):
+    """The optional algebraic evaluator cannot handle this graph cheaply."""
+
+
+def _angle(n: Node, angles: dict[Node, Fraction]) -> Fraction | None:
+    if n.op == "pi":
+        return Fraction(1)
+    if n.op == "neg" and n.args[0] in angles:
+        return -angles[n.args[0]]
+    if n.op == "mul":
+        a, b = n.args
+        if a in angles and b.op == "q":
+            return angles[a] * b.data
+        if b in angles and a.op == "q":
+            return angles[b] * a.data
+    if n.op == "add" and all(a in angles for a in n.args):
+        return sum((angles[a] for a in n.args), start=Fraction(0))
+    return None
+
+
+def evaluate_algebraic(root: Node, *, limit: int | None = None) -> Algebraic:
+    """Evaluate radicals and rational angles in the algebraic closure.
+
+    The optional limit controls the cost of this shortcut. It never limits
+    general tower decisions. Each bound is on a single elimination.
+    """
+
+    def budget(degree):
+        if limit is not None and degree > limit:
+            raise NonAlgebraicGraph("use the general tower for this elimination")
+
+    values, angles = {}, {}
     for n in ordered(root):
-        if n.op in ("q", "alg"):
+        if (angle := _angle(n, angles)) is not None:
+            angles[n] = angle
+            continue
+        if n.op in ("cos", "sin") and n.args[0] in angles:
+            q = angles[n.args[0]]
+            if n.op == "sin":
+                q = Fraction(1, 2) - q
+            budget((q / 2).denominator)
+            v = Algebraic.cos_pi(q)
+        elif any(a in angles for a in n.args):
+            raise NonAlgebraicGraph("unpaired multiple of pi")
+        elif n.op in ("q", "alg"):
             v = Algebraic(n.data)
         elif n.op in _BINARY:
-            v = _BINARY[n.op](*(values[a] for a in n.args))
+            x, y = (values[a] for a in n.args)
+            budget((len(x.polynomial) - 1) * (len(y.polynomial) - 1))
+            v = _BINARY[n.op](x, y)
         elif n.op == "neg":
             v = -values[n.args[0]]
         elif n.op == "root":
-            v = values[n.args[0]].root(n.data)
+            x = values[n.args[0]]
+            budget(n.data * (len(x.polynomial) - 1))
+            v = x.root(n.data)
         elif n.op == "pow":
-            v = values[n.args[0]] ** n.data
+            x = values[n.args[0]]
+            budget((len(x.polynomial) - 1) ** 2)
+            budget(n.data)
+            v = x**n.data
         else:
-            raise ValueError("expression contains a transcendental operation")
+            raise NonAlgebraicGraph("expression contains a transcendental operation")
         values[n] = v
+    if root not in values:
+        raise NonAlgebraicGraph("unpaired multiple of pi")
     return values[root]
+
+
+@lru_cache(maxsize=256)
+def algebraic_value(root: Node) -> Algebraic:
+    return evaluate_algebraic(root)
 
 
 def describe(root: Node) -> str:
@@ -141,7 +194,9 @@ def describe(root: Node) -> str:
     for n in nodes:
         args = [text[a] for a in n.args]
         if n.op == "q":
-            value = str(n.data)
+            value = fmpz(n.data.numerator).str()
+            if n.data.denominator != 1:
+                value += "/" + fmpz(n.data.denominator).str()
         elif n.op == "alg":
             value = f"algebraic({n.data.polynomial}, {n.data.index})"
         elif n.op == "pi":
