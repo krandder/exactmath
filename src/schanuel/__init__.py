@@ -4,6 +4,7 @@ from .algebraic import Algebraic, RootBox, resultant, square_free, subresultants
 from .ball import Ball, Dyadic, Indeterminate
 from .complex import Complex, i
 from .decision import Decision
+from .isolation import real_roots
 from .parser import parse
 from .printing import exact_rational
 from .real import (
@@ -54,6 +55,7 @@ __all__ = [
     "log",
     "parse",
     "pi",
+    "real_roots",
     "resultant",
     "root",
     "sin",

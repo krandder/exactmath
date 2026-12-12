@@ -13,13 +13,14 @@ from flint import arb, fmpz
 
 from .algebraic import Algebraic
 from .ball import Indeterminate, _arb, workprec
+from .isolation import Bracket
 
 
 @dataclass(frozen=True, slots=True, weakref_slot=True, eq=False, repr=False)
 class Node:
     op: str
     args: tuple[Node, ...]
-    data: Fraction | Algebraic | int | None = None
+    data: Fraction | Algebraic | Bracket | int | None = None
 
 
 _nodes: WeakValueDictionary[tuple, Node] = WeakValueDictionary()
@@ -90,6 +91,8 @@ def evaluate(nodes: tuple[Node, ...], bits: int) -> dict[Node, arb]:
                 if not (v > 0):
                     raise Indeterminate("radicand still overlaps zero")
                 value = v.sqrt() if n.data == 2 else v.root(n.data)
+            elif op == "polyroot":
+                value = n.data.enclose([values[a] for a in n.args], bits)
             elif op == "pow":
                 value = values[n.args[0]] ** n.data
             else:
@@ -198,7 +201,10 @@ def describe(root: Node) -> str:
             if n.data.denominator != 1:
                 value += "/" + fmpz(n.data.denominator).str()
         elif n.op == "alg":
-            value = f"algebraic({n.data.polynomial}, {n.data.index})"
+            coefficients = ", ".join(fmpz(c).str() for c in n.data.polynomial)
+            value = f"alg({n.data.index}, {coefficients})"
+        elif n.op == "polyroot":
+            value = f"alg({n.data.index}, {', '.join(args)})"
         elif n.op == "pi":
             value = "pi"
         elif n.op in infix:

@@ -90,3 +90,15 @@ binary64 conversion. Timings depend on the host and caches.
 At this checkpoint, general polynomial roots over earlier transcendental
 expressions remain outside the implemented language. The next extension
 will use square-free factors and Sturm counts to adjoin such real roots.
+
+## Extension • real polynomial roots in elementary towers
+
+`.venv/bin/pytest -q --durations=8` passed **290 tests** in 21.92 s.
+Ruff passed. The real root constructor now accepts coefficients from any
+earlier real tower. Tests exercise repeated and vanishing factors, a leading
+coefficient hidden by a log identity, roots separated by 2⁻¹⁵⁹, both
+conjugates of √π, nested extensions, and the unique real root of x⁵ − x − π.
+The last root passed a 4,096-bit bracket check against independent endpoint
+signs and its defining identity replayed. Exact polynomial GCDs can produce
+large intermediate expressions. Only real roots are isolated over general
+elementary coefficients. Complex algebraic roots over Q remain supported.

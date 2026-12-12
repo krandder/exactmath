@@ -6,8 +6,8 @@ import re
 from collections.abc import Callable
 
 from . import real
-from .algebraic import Algebraic
 from .complex import Complex, i
+from .isolation import real_roots
 from .real import DomainError, Real
 
 Number = Real | Complex
@@ -68,8 +68,8 @@ def _call(name: str, args: list[Number]) -> Number:
     if name == "complex" and len(args) == 2:
         return Complex(*(as_real(v) for v in args))
     if name == "alg" and len(args) >= 3:
-        index, *coeffs = map(_integer, args)
-        roots = Algebraic.real_roots(coeffs)
+        index = _integer(args[0])
+        roots = real_roots(as_real(a) for a in args[1:])
         if not 0 <= index < len(roots):
             raise ValueError("real root index out of range")
         return Real(roots[index][0])

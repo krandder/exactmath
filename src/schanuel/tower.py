@@ -24,7 +24,7 @@ from .ideal import Membership, quotient_witnesses
 Vector = tuple[int, ...]
 _TRIG = {"cos", "sin"}
 _PAIR = _TRIG | {"pi", "exp", "log", "atan"}
-_VARIABLE = _PAIR | {"root", "alg"}
+_VARIABLE = _PAIR | {"root", "alg", "polyroot"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +104,11 @@ def compile_tower(nodes: tuple[Node, ...]) -> _Tower:
                     p = k.zero
                     for c in reversed(n.data.polynomial):
                         p = p * t + c
+                    equation = p.numer
+                elif n.op == "polyroot":
+                    p = k.zero
+                    for coefficient in reversed(args):
+                        p = p * t + coefficient
                     equation = p.numer
                 elif n.op == "root":
                     equation = (t**n.data - args[0]).numer

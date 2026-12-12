@@ -3,7 +3,8 @@
 ## Contract
 
 A number is a closed, finite expression. Inputs are integers, exact rationals,
-selected roots of integer polynomials, and π. Operations include field
+π, real roots of polynomials over earlier expressions, and selected
+complex algebraic numbers over the rationals. Operations include field
 arithmetic, real radicals, exp, positive log, circular and inverse circular
 functions. Complex arithmetic uses pairs of reals, with explicit principal
 branches. Every operation must either keep a defined expression, report a
@@ -41,6 +42,35 @@ when magnitude alone decides overflow or underflow.
   factorization and isolation for conjugate separation. Refine the source
   boxes and select the unique candidate overlapping the image. This proves
   the chosen root without rounding it to a nearby root.
+
+## Real roots over earlier expressions
+
+The coefficients of a polynomial can themselves be arbitrary defined real
+expressions. Trim leading zeros by exact decisions and remove powers of the
+indeterminate at zero. Divide by the leading coefficient, then use Euclidean
+GCDs with the derivative and Yun's decomposition in characteristic zero.
+A square-free factor F has simple roots in the actual coefficient field.
+All divisions and sign queries here refer to the previous tower. There is
+no circular appeal to the root being defined.
+
+Start with endpoints outside 1 + max |c_j| for a monic factor, using an
+outward binary order bound. Differences of Sturm variations count distinct
+real roots. At a split, skip exact roots of F by trying successive interior
+dyadics. A fixed factor has finitely many forbidden points, so subdivision
+contracts uniformly for that factor. An interval containing just one root
+has opposite nonzero endpoint signs. Save this bracket and the factor in
+the new node. Roots from different factors are ordered by exact comparison.
+
+For each requested precision, interval Newton encloses the selected root r
+by the mean value theorem, r = m − F(m)/F′(ξ). The ball for ξ contains both
+m and r. Only divide when the entire derivative enclosure excludes zero.
+When contraction fails, sign bisection on the original bracket is safe.
+Try the two quartiles as well as the midpoint. At most one can be the root.
+For any fixed finite depth, sufficiently precise coefficient enclosures
+eventually allow those splits. This proves convergence even at a dyadic root.
+In the tower, substitute the new variable into F and clear denominators.
+The derivative at r remains nonzero because the denominators are nonzero.
+This gives precisely the simple-root hypothesis used below.
 
 ## A constructive Richardson-style tower decision
 
@@ -125,7 +155,10 @@ principle on the binary lattice with precision 24 or 53, a fixed subnormal
 step below the first normal, and a virtual next binade at overflow.
 Return bits directly, without intermediate binary64 rounding. Mathematical
 zero has positive sign. Preserve the sign of a nonzero input rounding to
-zero. Support nearest-even and all three directed modes.
+zero. A negative zero
+literal or imported negative floating-point zero carries a sign for display
+and conversion. The sign does not affect equality or branch selection.
+Support nearest-even, nearest-away and all three directed modes.
 
 ## Milestones and proof obligations
 
