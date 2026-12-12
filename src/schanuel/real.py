@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+import operator
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import IntEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING
@@ -12,7 +14,7 @@ from flint import fmpz
 
 from .algebraic import Algebraic
 from .ball import Ball, Scalar, rational, workprec
-from .decision import Decision, decide, sign
+from .decision import Decision, decide, sign, try_sign
 from .graph import Node, algebraic_value, constant, describe, evaluated, node, ordered
 from .rounding import BINARY32, BINARY64, Rounding, round_int
 
@@ -31,7 +33,7 @@ class Ordering(IntEnum):
 
 
 def _literal(value):
-    return isinstance(value, (int, Fraction, str, Algebraic, Real))
+    return isinstance(value, (int, Fraction, Decimal, str, Algebraic, Real))
 
 
 def _perfect_root(value: int, degree: int) -> int | None:
@@ -47,7 +49,7 @@ def _perfect_root(value: int, degree: int) -> int | None:
 class Real:
     """An immutable expression for a defined real constant.
 
-    Integers, Fraction instances and decimal or p/q strings are exact.
+    Integers, Decimal and Fraction instances and decimal or p/q strings are exact.
     Call from_float explicitly to import a binary floating-point value.
     Partial operations check their domains before returning a new expression.
     """
@@ -74,6 +76,9 @@ class Real:
             or isinstance(value, str)
             and n.data == 0
             and value.strip().startswith("-")
+            or isinstance(value, Decimal)
+            and value.is_zero()
+            and value.is_signed()
         )
         object.__setattr__(self, "_negative_zero", negative_zero)
 
@@ -130,11 +135,24 @@ class Real:
     def sign(self) -> int:
         return sign(self._node)
 
+    def try_sign(self, *, max_bits: int = 256) -> int | None:
+        """Try interval arithmetic alone. None means the sign is unresolved.
+
+        max_bits caps the working precision requested for the expression.
+        It is not a time limit on construction, root isolation or native work.
+        """
+        return try_sign(self._node, max_bits)
+
     def is_zero(self) -> bool:
         return self.sign() == 0
 
     def cmp(self, other) -> Ordering:
         return Ordering((self - Real(other)).sign())
+
+    def try_cmp(self, other, *, max_bits: int = 256) -> Ordering | None:
+        """Compare using intervals only, returning None on inconclusive bounds."""
+        s = (self - Real(other)).try_sign(max_bits=max_bits)
+        return None if s is None else Ordering(s)
 
     def round_int(self, mode: Rounding = Rounding.NEAREST_EVEN) -> int:
         return round_int(self, mode)
@@ -147,6 +165,21 @@ class Real:
 
     def __int__(self) -> int:
         return self.round_int(Rounding.TOWARD_ZERO)
+
+    def __round__(self, ndigits=None):
+        """Round to a power of ten with ties to even, without binary floats."""
+        if ndigits is None:
+            return self.round_int()
+        scale = Fraction(10) ** operator.index(ndigits)
+        n = (self * scale).round_int()
+        if not n and (self._negative_zero or self.sign() < 0):
+            return Real("-0")
+        return Real(n / scale)
+
+    def __format__(self, spec: str) -> str:
+        from .printing import format_real
+
+        return format_real(self, spec) if spec else str(self)
 
     def to_fixed(self, places: int, radix: int = 10, mode: Rounding = Rounding.NEAREST_EVEN) -> str:
         """Round to exactly places fractional digits in radix 2 through 36."""
@@ -192,7 +225,7 @@ class Real:
         return not self.is_zero()
 
     def __eq__(self, other):
-        if not isinstance(other, (int, Fraction, Real, Algebraic)):
+        if not isinstance(other, (int, Fraction, Decimal, Real, Algebraic)):
             return NotImplemented
         if isinstance(other, Algebraic) and not other.is_real:
             return False

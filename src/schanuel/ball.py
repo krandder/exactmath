@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from decimal import Decimal
 from fractions import Fraction
 from threading import RLock
 
@@ -28,12 +29,18 @@ class Indeterminate(ArithmeticError):
     """The input enclosure is too wide to evaluate a partial operation."""
 
 
-Scalar = int | str | Fraction
+Scalar = int | str | Fraction | Decimal
 
 
 def rational(value: Scalar) -> Fraction:
-    if not isinstance(value, (int, str, Fraction)):
-        raise TypeError("expected an integer, Fraction or exact rational/decimal string")
+    if isinstance(value, float):
+        raise TypeError(
+            'use Real("0.1") for an exact decimal or Real.from_float(x) for the binary value'
+        )
+    if isinstance(value, Decimal) and not value.is_finite():
+        raise ValueError("expected a finite decimal")
+    if not isinstance(value, (int, str, Fraction, Decimal)):
+        raise TypeError("expected an integer, Fraction, Decimal or rational/decimal string")
     if not isinstance(value, str):
         return Fraction(value)
     text = value.strip()

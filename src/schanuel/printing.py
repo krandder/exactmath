@@ -156,3 +156,30 @@ def shortest(x: Real, fmt: _BinaryFormat, mode: Rounding = Rounding.NEAREST_EVEN
             _, _, n, k = min(options)
             return sign + _decimal_text(n, k)
     raise ArithmeticError("failed to find a round-trip decimal within max_digits10")
+
+
+def format_real(x: Real, spec: str) -> str:
+    """Python-style sign, digit grouping and precision for f, e and %."""
+    import re
+
+    m = re.fullmatch(r"([+ -]?)([,_]?)(?:\.([0-9]+))?([fFeE%])", spec)
+    if not m:
+        raise ValueError(f"unsupported exact real format {spec!r}. Try '.2f', ',.2f' or '.6e'")
+    sign, group, precision, kind = m.groups()
+    places = int(precision) if precision else 6
+    if kind in "eE":
+        mantissa, power = x.to_scientific(places + 1).split("e")
+        body = mantissa + kind + power[0] + power[1:].zfill(2)
+    else:
+        y = x * 100 if kind == "%" and not x._negative_zero else x
+        body = y.to_fixed(places)
+        if group:
+            whole, dot, tail = body.removeprefix("-").partition(".")
+            start = len(whole) % 3 or 3
+            whole = group.join(
+                [whole[:start], *(whole[j : j + 3] for j in range(start, len(whole), 3))]
+            )
+            body = ("-" if body.startswith("-") else "") + whole + dot + tail
+        if kind == "%":
+            body += "%"
+    return (sign if sign in ("+", " ") and not body.startswith("-") else "") + body

@@ -63,6 +63,26 @@ class Decision:
             )
 
 
+def try_sign(root: Node, max_bits: int) -> int | None:
+    """Try only numerical separation, capping the precision passed to evaluate."""
+    if not isinstance(max_bits, int) or max_bits < 2:
+        raise ValueError("max_bits must be an integer of at least 2")
+    if root.op == "q":
+        return (root.data > 0) - (root.data < 0)
+    nodes = ordered(root)
+    bits = min(96, max_bits)
+    while True:
+        try:
+            result = Ball._from_arb(evaluate(nodes, bits)[root], bits).sign
+            if result is not None:
+                return result
+        except Indeterminate:
+            pass
+        if bits == max_bits:
+            return None
+        bits = min(bits * 2, max_bits)
+
+
 def decide(root: Node, *, use_lll: bool = True) -> Decision:
     nodes = ordered(root)
     bits, search = 96, None
@@ -77,6 +97,29 @@ def decide(root: Node, *, use_lll: bool = True) -> Decision:
             continue
         # Refine cheaply once before constructing a polynomial field.
         if bits >= 192:
+            # Very close inequalities can be much cheaper to separate than
+            # even one full ideal quotient. Try a few higher precisions
+            # before the first elimination. Still build small zero proofs
+            # at the original precision. Never use overlap as evidence.
+            if search is None:
+                # Re-isolating a large polynomial at thousands of bits is
+                # not always cheap. Reserve deeper probes for large inputs.
+                large = any(
+                    n.op == "q"
+                    and max(n.data.numerator.bit_length(), n.data.denominator.bit_length()) > 512
+                    or n.op == "pow"
+                    and n.data > 512
+                    for n in nodes
+                )
+                for extra in (768, 3072, 12288) if large else (768,):
+                    if extra <= bits:
+                        continue
+                    try:
+                        early = Ball._from_arb(evaluate(nodes, extra)[root], extra)
+                    except Indeterminate:
+                        continue
+                    if early.sign is not None:
+                        return Decision(early.sign, early)
             # Multiple radicals combined with roots of unity can leave a
             # large product of conjugate sets in the local ideal. First
             # collapse each algebraic intermediate to its selected root.

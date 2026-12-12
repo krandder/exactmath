@@ -55,6 +55,12 @@ class Bracket:
                     if not new.is_finite() or not new.rad() < x.rad():
                         break
                     x = new
+                # Ill-conditioned roots can lose many bits to coefficient
+                # uncertainty. A certified half-precision enclosure already
+                # converges as bits grows. Starting over with bisection
+                # cannot recover the information lost in those coefficients.
+                if x.rel_one_accuracy_bits() >= max(2, bits // 2):
+                    return x
             mid = (lo + hi) / 2
             # Even if the true root is exactly the midpoint, at least one
             # quartile has a strictly separated sign as precision increases.

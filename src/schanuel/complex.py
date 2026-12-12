@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from fractions import Fraction
 
 from .algebraic import Algebraic
@@ -27,7 +28,7 @@ class Complex:
         object.__setattr__(self, "imag", b)
 
     def __eq__(self, other):
-        if not isinstance(other, (Complex, Real, Algebraic, int, Fraction)):
+        if not isinstance(other, (Complex, Real, Algebraic, int, Fraction, Decimal)):
             return NotImplemented
         rhs = Complex(other)
         return self.real == rhs.real and self.imag == rhs.imag

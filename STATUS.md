@@ -102,3 +102,16 @@ The last root passed a 4,096-bit bracket check against independent endpoint
 signs and its defining identity replayed. Exact polynomial GCDs can produce
 large intermediate expressions. Only real roots are isolated over general
 elementary coefficients. Complex algebraic roots over Q remain supported.
+
+## Practical API • exact decimals and comparison with a precision budget
+
+`.venv/bin/pytest -q --durations=8` passed **311 tests** in 14.83 s.
+Ruff passed. Decimal inputs, built-in round, fixed/scientific f-strings and
+percent formatting now use exact arithmetic. `try_sign` and `try_cmp` cap
+the precision requested for numerical evaluation and return None when
+unresolved. A test forbids symbolic search and unbounded refinement on this
+path. The cap does not bound wall time, earlier construction or native root
+isolation. Speculative refinement before elimination now targets large
+inputs. The close-roots test exposed unnecessary bisection after interval
+Newton had already certified a convergent result. After the fix its runtime
+fell from 8.01 s to below the slowest eight tests (0.44 s on this run).
