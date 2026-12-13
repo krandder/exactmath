@@ -259,15 +259,23 @@ class Real:
         return self.cmp(other) == 0
 
     def __lt__(self, other):
+        if not _literal(other):
+            return NotImplemented
         return self.cmp(other) < 0
 
     def __le__(self, other):
+        if not _literal(other):
+            return NotImplemented
         return self.cmp(other) <= 0
 
     def __gt__(self, other):
+        if not _literal(other):
+            return NotImplemented
         return self.cmp(other) > 0
 
     def __ge__(self, other):
+        if not _literal(other):
+            return NotImplemented
         return self.cmp(other) >= 0
 
     def __repr__(self):
@@ -494,6 +502,11 @@ def cmp(x, y) -> Ordering:
 def _elementary(x) -> Real | Complex:
     from .complex import Complex
 
+    if not isinstance(x, (Real, Complex, int, str, Fraction, Decimal, Algebraic)):
+        from .tracing import Symbol
+
+        if isinstance(x, Symbol):
+            return x
     return x if isinstance(x, Complex) else Real(x)
 
 
@@ -513,6 +526,12 @@ def log(x, base=None) -> Real | Complex:
     """Natural logarithm, or real logarithm to a positive base other than 1."""
     if base is None:
         return _elementary(x).log()
+    from .tracing import Symbol
+
+    if isinstance(x, Symbol) or isinstance(base, Symbol):
+        from .tracing import _text
+
+        return Symbol(f"log({_text(x)}, {_text(base)})")
     b = Real(base)
     if b <= 0 or b == 1:
         raise DomainError("The base of a logarithm must be positive and different from 1.")

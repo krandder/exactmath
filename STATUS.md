@@ -271,3 +271,13 @@ thresholds for denominators through 100. Monotone comparison now reduces
 the earlier exp(x) > 10 example to four steps without any subdivision.
 Unit circle and exp/log identities include domain checks on discarded
 subexpressions.
+
+## Python formulas at definition time
+
+The tracing suite passed **73 tests**, with **316 tests** passing across
+tracing, the Python API and both earlier compiler suites in 6.65 s. The
+decorator accepts straight-line formulas, named guards and closed elementary
+coefficients. Tests cover reflected comparisons with π, rejecting branches,
+shared intermediates, replay, and preserving positional parameter order.
+A separate domain audit exposed a mismatch for explicitly complex exponents
+at zero. It is tracked in the following compiler audit.

@@ -292,3 +292,20 @@ bound of x suffices directly. Logarithm inversion requires positivity.
 Other structural rewrites check the domain of every eliminated expression,
 including the common argument of sin² + cos². A successful plan needs no
 assumption about the eventual termination of a future proof search.
+
+### Python formula tracing
+
+The decorator invokes a trusted Python function once with symbolic parameters
+in declaration order. Numeric literals become grouped exact expressions.
+Arithmetic, a final comparison and optional requirements use the same
+parser and compiler as text formulas. Captured elementary constants are
+rendered with explicit grouping. A traced comparison cannot select a Python
+branch or serve as a number. Compilation stores only the resulting formula
+and contract. No callable is needed for evaluation or replay.
+
+Only operations on the symbolic inputs participate in tracing. Python
+itself runs constant expressions, control flow independent of the inputs,
+and side effects at definition time. This is a contract for the returned
+expression. It does not analyze arbitrary Python code. In particular,
+identity tests and inspection of a symbolic object's type do not express
+mathematical conditions. Use comparisons and the checked requirements.

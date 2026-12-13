@@ -31,6 +31,7 @@ from .real import (
     tanh,
 )
 from .rounding import Rounding
+from .tracing import function
 
 __all__ = [
     "Algebraic",
@@ -60,6 +61,7 @@ __all__ = [
     "e",
     "exact_rational",
     "exp",
+    "function",
     "i",
     "log",
     "parse",

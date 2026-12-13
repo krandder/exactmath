@@ -17,7 +17,5 @@ def test_entry_points(capsys):
     assert exactmath_main(["1/0"]) == 2
     assert capsys.readouterr().err.startswith("exactmath:")
     for module in ("exactmath", "schanuel"):
-        output = subprocess.check_output(
-            [sys.executable, "-m", module, "15% of 86.40"], text=True
-        )
+        output = subprocess.check_output([sys.executable, "-m", module, "15% of 86.40"], text=True)
         assert output.strip() == "12.96"
