@@ -98,7 +98,7 @@ class Plan:
                 for name, s in self.inputs
             ],
             "require": self.require,
-            "places": self._output.places if self._output.kind in ("fixed", "sqrt") else None,
+            "places": self._output.places if self._output.kind == "fixed" else None,
             "binary": self._output.kind if self._output.kind in ("f32", "f64") else None,
             "mode": self._output.mode.value,
             "limits": self._limits,

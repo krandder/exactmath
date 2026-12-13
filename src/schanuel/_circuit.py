@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from fractions import Fraction
 
 from ._cuts import NeedsCover, reduce_output
 from ._formula import Term, exact_constant, integer_exponent
-from ._runtime import CompileError, Input, Output, Step
+from ._runtime import CompileError, Input, Output, Step, round_pair
 from .parser import _COMPARE, as_real
 
 
@@ -181,6 +180,35 @@ class Circuit:
         self.defined(a.args[0])
         return True
 
+    def rounded(self, term):
+        op, args = term.op, term.args
+        if len(args) == 1:
+            places = 0
+        elif op == "round" and len(args) == 2:
+            places = integer_exponent(args[1])
+            if places is None:
+                raise NeedsCover
+        else:
+            raise NeedsCover
+        if 3 * abs(places) >= self.max_bits:
+            raise CompileError("The rounding scale exceeds max_bits.")
+        scale = 10 ** abs(places)
+        a = self.lower(args[0])
+        x = self.facts[a]
+        if places < 0:
+            self.bound(scale, 2 * x.d * scale)
+            n, d = ((x.n + scale - 1) // scale) * scale, 1
+            scale = -scale
+        else:
+            self.bound(2 * x.d)
+            n, d = x.n * scale, scale
+
+        def endpoint(q):
+            return Fraction(*round_pair(op, q.numerator, q.denominator, scale))
+
+        facts = Facts(endpoint(x.lo), endpoint(x.hi), n, d)
+        return self.put(Step(op, a, scale), facts)
+
     def lower(self, term: Term) -> int:
         if term in self.registers:
             return self.registers[term]
@@ -226,6 +254,8 @@ class Circuit:
             result = self.power(self.lower(args[0]), k, term)
         elif op == "neg":
             result = self.negate(self.lower(args[0]))
+        elif op in ("round", "ceil", "floor"):
+            result = self.rounded(term)
         elif op == "abs" and len(args) == 1:
             a = self.lower(args[0])
             x = self.facts[a]
@@ -278,23 +308,41 @@ class Circuit:
             if op == ">" and x.hi <= 0 or x.hi < 0:
                 self.nonzero.add(b)
 
+    def radicand(self, term):
+        if term.op == "hypot" and term.args:
+            indices = [self.lower(arg) for arg in term.args]
+            index = self.binary("*", indices[0], indices[0])
+            for a in indices[1:]:
+                index = self.binary("+", index, self.binary("*", a, a))
+        elif term.op == "sqrt" and len(term.args) == 1:
+            index = self.lower(term.args[0])
+        else:
+            raise NeedsCover
+        if index not in self.nonnegative:
+            raise CompileError(
+                f"The input to {term.op} may be negative. "
+                f'Add require="{term.args[0]} >= 0" or narrow the range.'
+            )
+        return index
+
+    def radical_comparison(self, term):
+        left, right = term.args
+        op = term.op
+        if left.op not in ("sqrt", "hypot"):
+            left, right = right, left
+            op = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "=": "=", "!=": "!="}[op]
+        a = self.radicand(left)
+        if right.op in ("sqrt", "hypot"):
+            return self.binary(op, a, self.radicand(right))
+        b = self.lower(right)
+        x, y = self.facts[a], self.facts[b]
+        self.bound(x.n * y.d**2, y.n**2, y.n**2 * x.d)
+        return self.put(Step("sqrt" + op, a, b), Facts(Fraction(0), Fraction(1), 1, 1))
+
     def finish(self, term: Term, output: Output):
-        if output.kind == "fixed" and term.op in ("hypot", "sqrt") and term.args:
-            if term.op == "hypot":
-                indices = [self.lower(arg) for arg in term.args]
-                index = self.binary("*", indices[0], indices[0])
-                for a in indices[1:]:
-                    index = self.binary("+", index, self.binary("*", a, a))
-            elif len(term.args) == 1:
-                index = self.lower(term.args[0])
-            else:
-                raise CompileError("sqrt needs one argument.")
-            if index not in self.nonnegative:
-                raise CompileError(
-                    f"The input to {term.op} may be negative. "
-                    f'Add require="{term.args[0]} >= 0" or narrow the range.'
-                )
-            output = Output("sqrt", output.places, output.mode)
+        if output.kind in ("fixed", "f32", "f64") and term.op in ("hypot", "sqrt"):
+            index = self.radicand(term)
+            output = Output(output.kind, output.places, output.mode, square_root=True)
         else:
             try:
                 index = self.lower(term)
@@ -302,15 +350,19 @@ class Circuit:
                 index = reduce_output(self, term, output)
         x = self.facts[index]
         if output.kind == "fixed":
-            scale = 10**output.places
-            self.bound(scale, x.n * scale + 1, 2 * x.d)
-        elif output.kind == "sqrt":
-            scale = 10 ** (2 * output.places)
-            p = x.n * scale
-            self.bound(scale, 4 * p, (2 * math.isqrt(p) + 1) ** 2 * x.d)
+            if output.square_root:
+                scale = 10 ** (2 * output.places)
+                # (2 floor(sqrt(p/d)) + 1)^2 d <= 6p + 3d.
+                self.bound(scale, 6 * x.n * scale + 3 * x.d)
+            else:
+                scale = 10**output.places
+                self.bound(scale, x.n * scale + 1, 2 * x.d)
         elif output.kind in ("f32", "f64"):
             # Subnormal quantum determines the greatest possible left
             # shift of a numerator. The denominator shift is smaller.
             shift = 149 if output.kind == "f32" else 1074
-            self.bound(max(x.n, x.d) << (shift + 2))
+            if output.square_root:
+                self.bound((6 * x.n + 3 * x.d) << (2 * shift))
+            else:
+                self.bound(max(x.n, x.d) << (shift + 2))
         return index, output

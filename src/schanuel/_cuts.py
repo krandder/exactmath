@@ -87,14 +87,14 @@ def _linear(circuit, term: Term) -> Linear:
 def _monotone(circuit, term):
     """Reduce comparisons between exp/log of rationals and constants to a cut."""
     left, right = term.args
+    if left.op in ("sqrt", "hypot") or right.op in ("sqrt", "hypot"):
+        return circuit.radical_comparison(term)
     if (
         left.op == right.op
-        and left.op in ("exp", "sqrt", "log", "ln")
+        and left.op in ("exp", "log", "ln")
         and len(left.args) == len(right.args) == 1
     ):
         a, b = circuit.lower(left.args[0]), circuit.lower(right.args[0])
-        if left.op == "sqrt" and not {a, b} <= circuit.nonnegative:
-            raise CompileError("Both square roots need nonnegative inputs.")
         if left.op in ("log", "ln"):
             circuit.positive(a, left.args[0])
             circuit.positive(b, right.args[0])

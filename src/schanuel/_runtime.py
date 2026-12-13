@@ -11,7 +11,7 @@ from fractions import Fraction
 from flint import fmpz
 
 from .parser import _COMPARE
-from .rounding import BINARY32, BINARY64, Rounding, _positive_mode, _ratio
+from .rounding import BINARY32, BINARY64, Rounding, _binary_order, _positive_mode, _ratio
 
 
 class CompileError(ValueError):
@@ -160,11 +160,50 @@ class Split:
     right: Leaf | Split
 
 
+def _sqrt_round(p: int, d: int, mode: Rounding) -> int:
+    """Round sqrt(p/d) to an integer by exact squared comparisons."""
+    k = math.isqrt(p // d)
+    if mode is Rounding.TOWARD_POSITIVE:
+        k += k * k * d < p
+    elif mode in (Rounding.NEAREST_EVEN, Rounding.NEAREST_AWAY):
+        half = (2 * k + 1) ** 2 * d
+        k += 4 * p > half or (4 * p == half and (mode is Rounding.NEAREST_AWAY or k % 2 == 1))
+    return k
+
+
+def _sqrt_bits(n: int, d: int, fmt, mode: Rounding) -> int:
+    """Quantize a nonnegative rational square root directly in the target format."""
+    if not n:
+        return 0
+    exponent = max(fmt.emin, _binary_order(Fraction(n, d)) // 2)
+    if exponent > fmt.emax:
+        return fmt._overflow(_positive_mode(mode, False))
+    shift = 2 * (fmt.fraction - exponent)
+    mantissa = _sqrt_round(n << max(shift, 0), d << max(-shift, 0), mode)
+    return ((exponent - fmt.emin) << fmt.fraction) + mantissa
+
+
+_INTEGER_MODES = {
+    "floor": Rounding.TOWARD_NEGATIVE,
+    "ceil": Rounding.TOWARD_POSITIVE,
+    "round": Rounding.NEAREST_EVEN,
+}
+
+
+def round_pair(op: str, n: int, d: int, scale: int) -> tuple[int, int]:
+    """A negative scale represents rounding to a multiple of abs(scale)."""
+    mode = _INTEGER_MODES[op]
+    if scale < 0:
+        return _ratio(Fraction(n, -d * scale), mode) * -scale, 1
+    return _ratio(Fraction(n * scale, d), mode), scale
+
+
 @dataclass(frozen=True, slots=True)
 class Output:
     kind: str
     places: int
     mode: Rounding
+    square_root: bool = False
 
     def emit(self, n: int, d: int):
         if self.kind == "boolean":
@@ -172,22 +211,14 @@ class Output:
         if self.kind == "fraction":
             return Fraction(n, d)
         if self.kind == "fixed":
-            units = _ratio(Fraction(n * 10**self.places, d), self.mode)
+            if self.square_root:
+                units = _sqrt_round(n * 10 ** (2 * self.places), d, self.mode)
+            else:
+                units = _ratio(Fraction(n * 10**self.places, d), self.mode)
             return _fixed(units, self.places, n < 0)
-        if self.kind == "sqrt":
-            # floor(sqrt(p/d)) = isqrt(floor(p/d)). Compare to the
-            # squared half-integer exactly, including both kinds of ties.
-            p = n * 10 ** (2 * self.places)
-            k = math.isqrt(p // d)
-            if self.mode is Rounding.TOWARD_POSITIVE:
-                k += k * k * d < p
-            elif self.mode in (Rounding.NEAREST_EVEN, Rounding.NEAREST_AWAY):
-                half = (2 * k + 1) ** 2 * d
-                k += 4 * p > half or (
-                    4 * p == half and (self.mode is Rounding.NEAREST_AWAY or k % 2 == 1)
-                )
-            return _fixed(k, self.places)
         fmt = BINARY32 if self.kind == "f32" else BINARY64
+        if self.square_root:
+            return _sqrt_bits(n, d, fmt, self.mode)
         prefix = fmt.sign_bit if n < 0 else 0
         return prefix | fmt._quantize(Fraction(abs(n), d), _positive_mode(self.mode, n < 0))
 
@@ -205,6 +236,8 @@ def execute(steps: tuple[Step, ...], inputs: tuple[int, ...]) -> list[tuple[int,
             if not registers[a][0]:
                 raise InputError(f"Inputs must satisfy {step.message}.")
             pair = 1, 1
+        elif op in _INTEGER_MODES:
+            pair = round_pair(op, *registers[a], b)
         elif op in ("neg", "abs"):
             n, d = registers[a]
             pair = (-n if op == "neg" else abs(n)), d
@@ -221,6 +254,10 @@ def execute(steps: tuple[Step, ...], inputs: tuple[int, ...]) -> list[tuple[int,
                 if m == 0:
                     raise ArithmeticError("A compiled denominator failed its nonzero proof.")
                 pair = (n * e, d * m) if m > 0 else (-n * e, -d * m)
+            elif op.startswith("sqrt"):
+                # sqrt(n/d) is greater than every strictly negative m/e.
+                left, right = (1, 0) if m < 0 else (n * e * e, m * m * d)
+                pair = int(_COMPARE[op[4:]](left, right)), 1
             elif op in ("min", "max"):
                 lower = n * e < m * d
                 pair = registers[a if lower == (op == "min") else b]

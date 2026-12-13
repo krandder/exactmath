@@ -324,3 +324,25 @@ absolute scaled integer and the decimal scale, so padding cannot hide
 an unbounded output. Lookup returns an immutable answer. The compiler
 checks the order of a fixed result before expanding a huge exponent and
 may conservatively refuse an excessively wide initial enclosure.
+
+### Exact quantization inside a formula
+
+For rational inputs, round, floor and ceil are monotone, so their interval
+bounds follow from the endpoints. A positive decimal precision p scales the
+numerator by S = 10ᵖ, rounds the quotient and returns the pair (k,S).
+A negative precision scales the denominator by S = 10⁻ᵖ and returns (kS,1).
+The latter numerator has magnitude at most S·ceil(N/S). The compiler
+bounds the denominator and the doubled remainder before the operation.
+Intermediate round uses ties to even, independently of the requested
+final rounding mode.
+
+For a nonnegative p/d, k = isqrt(floor(p/d)) is the floor of its square
+root. Compare 4p against (2k+1)²d for the midpoint, applying parity on a
+tie. The latter integer is at most 6p + 3d by 2√(pd) ≤ p + d. Decimal
+rounding scales p by the square of the decimal scale. For IEEE rounding,
+halve the floor binary order of p/d with downward integer division, clamp
+the result to the minimum normal exponent, and scale by the square of the
+inverse quantum for that binade. A carry advances the encoding, including
+at the subnormal and overflow transitions. A distance comparison checks
+the sign of its threshold before squaring. Comparing a square root with
+a negative threshold by squaring alone would reverse some answers.

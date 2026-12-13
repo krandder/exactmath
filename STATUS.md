@@ -291,3 +291,14 @@ direct outputs and nested operations. Partition budgets count stored
 fractions, fixed-point results and IEEE widths. A fixed request for
 `1e10000000000` fails within the default budget before expanding the
 digits. The same constant rounds to positive infinity for binary64.
+
+## Rounding within formulas and distance calculations
+
+The **48 additional tests** for these paths passed in 1.69 s. They include
+exact squared IEEE midpoints and their neighbors from zero to overflow,
+both formats, every rounding mode, and thresholds of either sign. Random
+decimal inputs agree with Python Fraction rounding at positive and negative
+precisions. The compiler now handles intermediate round, floor and ceil,
+binary square root and hypot, and comparisons of distances in bounded
+integer arithmetic. A bill with two items of 1.005 totals 2.00 when each
+line rounds to cents first and 2.01 when only the sum rounds.
