@@ -354,3 +354,18 @@ of two dependent factors require another proof strategy. For arctangent
 comparisons, check the open range (−π/2, π/2) before taking a tangent.
 An endpoint or exterior threshold gives a constant ordering only after
 proving that the argument is defined.
+
+### Build and deployment checks
+
+A saved plan records the builder's limits. A consuming application can
+impose its own limits on the recomputed bounds with check_budget. Zero
+allowed regions at deployment requires an arithmetic plan. This check
+does not authenticate the formula, its input ranges or the sender.
+
+The compile, check and run commands accept an optional timeout. They
+then perform the mathematical operation in a child process, returning
+its output only after successful exit. Expiration discards all partial
+output. Starting a process, reading the source file and writing the
+result incur host overhead. A timeout is a cancellation mechanism for
+build or verification work, independent of the structural per-call proof.
+It supplies neither memory isolation nor a real-time execution guarantee.

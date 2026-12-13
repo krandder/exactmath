@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 
@@ -76,6 +77,25 @@ class Plan:
             raise ArithmeticError("An excluded region passed its input checks.")
         return tree.value
 
+    @property
+    def grid_size(self) -> int:
+        """Number of declared input tuples before applying the requirements."""
+        return math.prod(spec.upper - spec.lower + 1 for _, spec in self.inputs)
+
+    def check_budget(self, *, max_steps=None, max_bits=None, max_cases=None) -> None:
+        """Reject a verified plan that exceeds a caller's own deployment limits."""
+        for name, limit, actual in (
+            ("max_steps", max_steps, self.bounds.max_steps),
+            ("max_bits", max_bits, self.bounds.max_bits),
+            ("max_cases", max_cases, self.bounds.cases),
+        ):
+            if limit is None:
+                continue
+            if type(limit) is not int or limit < 0:
+                raise CompileError(f"{name} must be a nonnegative integer.")
+            if actual > limit:
+                raise CompileError(f"The plan needs {actual}, exceeding {name}={limit}.")
+
     def explain(self) -> str:
         b = self.bounds
         path = (
@@ -83,9 +103,12 @@ class Plan:
             if b.strategy == "partition"
             else "Straight-line integer arithmetic."
         )
+        evidence = ""
+        if b.proofs:
+            evidence = f" Saved {b.proofs} sign proof{'s' if b.proofs != 1 else ''}."
         return (
             f"{path} At most {b.max_steps} plan steps and {b.max_bits}-bit integers "
-            f"per call. No runtime proof search. {b.proofs} saved sign proofs."
+            f"per call. No runtime proof search.{evidence}"
         )
 
     def to_json(self) -> str:

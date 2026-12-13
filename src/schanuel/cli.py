@@ -20,7 +20,10 @@ def _arguments(prog) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=prog,
         description="Calculate with exact decimals. Run without an expression for a calculator prompt.",
-        epilog="Try '15% of 80', 'sqrt(2)' or '0.1 + 0.2 = 0.3'. Use ° for degrees.",
+        epilog=(
+            "Try '15% of 80', 'sqrt(2)' or '0.1 + 0.2 = 0.3'. Use ° for degrees. "
+            "For reusable formulas, see compile --help, check --help and run --help."
+        ),
         allow_abbrev=False,
     )
     parser.add_argument("expression", nargs="?")
@@ -265,6 +268,10 @@ def main(argv: list[str] | None = None, *, prog: str = "schanuel") -> int:
     # A quoted negative expression such as '-pi/2' is arithmetic. Prefix
     # whitespace so argparse does not mistake it for a group of short flags.
     raw = sys.argv[1:] if argv is None else argv
+    if raw and raw[0] in ("compile", "check", "run"):
+        from .plan_cli import main as plan_main
+
+        return plan_main(prog, raw)
     args = parser.parse_args(
         [
             " " + s

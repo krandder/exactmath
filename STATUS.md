@@ -311,3 +311,14 @@ Multiple copies of a real coefficient can share the same rational cut.
 Tests include unrelated coefficients, nonlinear products and invalid
 divisions. Arctangent thresholds include both excluded endpoints.
 Interval partitioning remains tested on atan(x) + 1 > 2.
+
+## Build checks for applications
+
+The command and compatibility suites passed **96 tests** in 4.75 s.
+`exactmath compile` emits data-only JSON. `exactmath check` verifies the
+saved evidence, reconstructs the plan and can require a stricter budget.
+`exactmath run` verifies the file before evaluating named decimal inputs.
+A five-step deployment budget rejected the six-step checkout formula.
+Tests include cross-process replay of an identity, invalid requirements,
+an altered file and a worker timeout that returned no result. The Python
+API exposes the same independent budget check and the original grid size.
