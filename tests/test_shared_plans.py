@@ -50,6 +50,14 @@ def test_four_results_share_the_same_calculation():
 
     assert checkout.bounds.max_steps == 13
     assert checkout.output_names == ("subtotal", "tax", "total", "free_shipping")
+    assert checkout.expression.splitlines() == [
+        "@1 = (price * quantity)",
+        "@2 = round((@1 * tax), 2)",
+        "subtotal = @1",
+        "tax = @2",
+        "total = (@1 + @2)",
+        "free_shipping = @1 >= 50",
+    ]
     assert sum(step.op == "*" for step in checkout._steps) == 2
     for plan in checkout, em.Plan.from_json(checkout.to_json()):
         row = plan("19.99", 3, "0.075")
@@ -71,6 +79,19 @@ def test_commutative_sharing_across_formulas_and_duplicates():
     assert sum(step.op == "*" for step in plan._steps) == 1
     with pytest.raises(em.CompileError, match="max_steps"):
         em.compile(outputs, **kwargs, max_steps=6)
+
+
+def test_many_named_fields_reuse_one_display_and_one_source_graph():
+    @em.function(x=em.Input(0, 9), max_steps=500)
+    def repeated(x):
+        value = x
+        for _ in range(50):
+            value = value + value
+        return {f"copy_{i}": value for i in range(200)}
+
+    assert len(repeated.expression.splitlines()) == 250
+    assert len(json.loads(repeated.to_json())["source"]["nodes"]) == 51
+    assert em.Plan.from_json(repeated.to_json())(7) == {f"copy_{i}": 7 * 2**50 for i in range(200)}
 
 
 def test_mixed_outputs_ignore_irrelevant_dimensions_and_charge_all_trees():

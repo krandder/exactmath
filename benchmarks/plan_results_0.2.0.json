@@ -1,0 +1,171 @@
+{
+  "python": "3.12.3",
+  "machine": "x86_64",
+  "flint": "3.6.0",
+  "python_flint": "0.9.0",
+  "sympy": "1.14.0",
+  "repeats": 9,
+  "method": "Warm medians in microseconds. Calculator includes parsing. Compiled includes input checks. Build and verification measured separately.",
+  "cases": {
+    "checkout": {
+      "expression": "price * (1 + tax)",
+      "inputs": {
+        "price": "19.99",
+        "tax": "0.075"
+      },
+      "grid_before_requirements": "100010010001",
+      "bounds": {
+        "strategy": "arithmetic",
+        "max_steps": 6,
+        "max_bits": 45,
+        "cases": 0,
+        "proofs": 0
+      },
+      "median_us": {
+        "build": 174.19,
+        "verify": 383.86,
+        "compiled": 17.15,
+        "calculator": 289.17
+      },
+      "batch": {
+        "build": 1,
+        "verify": 1,
+        "compiled": 300,
+        "calculator": 30
+      }
+    },
+    "checked division": {
+      "expression": "bill / people",
+      "inputs": {
+        "bill": "10.00",
+        "people": 3
+      },
+      "grid_before_requirements": "210000021",
+      "bounds": {
+        "strategy": "arithmetic",
+        "max_steps": 7,
+        "max_bits": 30,
+        "cases": 0,
+        "proofs": 0
+      },
+      "median_us": {
+        "build": 202.96,
+        "verify": 368.12,
+        "compiled": 7.97,
+        "calculator": 142.66
+      },
+      "batch": {
+        "build": 1,
+        "verify": 1,
+        "compiled": 300,
+        "calculator": 30
+      }
+    },
+    "distance": {
+      "expression": "hypot(x,y) <= radius",
+      "inputs": {
+        "x": "3.000",
+        "y": "4.000",
+        "radius": "5.00"
+      },
+      "grid_before_requirements": "40000004040000004010000001",
+      "bounds": {
+        "strategy": "arithmetic",
+        "max_steps": 8,
+        "max_bits": 95,
+        "cases": 0,
+        "proofs": 0
+      },
+      "median_us": {
+        "build": 155.28,
+        "verify": 376.07,
+        "compiled": 9.39,
+        "calculator": 134.86
+      },
+      "batch": {
+        "build": 1,
+        "verify": 1,
+        "compiled": 300,
+        "calculator": 30
+      }
+    },
+    "circle area": {
+      "expression": "pi * radius²",
+      "inputs": {
+        "radius": "7.00"
+      },
+      "grid_before_requirements": "1000000000001",
+      "bounds": {
+        "strategy": "arithmetic",
+        "max_steps": 5,
+        "max_bits": 267,
+        "cases": 0,
+        "proofs": 0
+      },
+      "median_us": {
+        "build": 572.75,
+        "verify": 819.61,
+        "compiled": 6.11,
+        "calculator": 177.09
+      },
+      "batch": {
+        "build": 1,
+        "verify": 1,
+        "compiled": 300,
+        "calculator": 30
+      }
+    },
+    "hidden identity at a tie": {
+      "expression": "x + (atan(1/2) + atan(1/3) - pi/4)",
+      "inputs": {
+        "x": "1.005"
+      },
+      "grid_before_requirements": "2000000001",
+      "bounds": {
+        "strategy": "arithmetic",
+        "max_steps": 4,
+        "max_bits": 37,
+        "cases": 0,
+        "proofs": 1
+      },
+      "median_us": {
+        "build": 47793.95,
+        "verify": 21085.76,
+        "compiled": 5.42,
+        "calculator": 444.39
+      },
+      "batch": {
+        "build": 1,
+        "verify": 1,
+        "compiled": 300,
+        "calculator": 30
+      }
+    },
+    "interval partition": {
+      "expression": "atan(x) + 1 > 2",
+      "inputs": {
+        "x": 2
+      },
+      "grid_before_requirements": "2000001",
+      "bounds": {
+        "strategy": "partition",
+        "max_steps": 23,
+        "max_bits": 20,
+        "cases": 22,
+        "proofs": 2
+      },
+      "median_us": {
+        "build": 7577.53,
+        "verify": 9153.43,
+        "compiled": 3.19,
+        "calculator": 77.43
+      },
+      "batch": {
+        "build": 1,
+        "verify": 1,
+        "compiled": 300,
+        "calculator": 30
+      }
+    }
+  }
+}

@@ -64,11 +64,12 @@ def scaled_rational(n: Node, radix: int) -> tuple[Fraction, int] | None:
     return None
 
 
-def ordered(root: Node) -> tuple[Node, ...]:
+def ordered(root: Node, *others: Node) -> tuple[Node, ...]:
     """Iterative postorder, once per shared node, even for deep inputs."""
     seen = set()
     result = []
-    stack = [(root, False)]
+    stack = [(t, False) for t in reversed(others)] if others else []
+    stack.append((root, False))
     while stack:
         n, done = stack.pop()
         if n in seen:

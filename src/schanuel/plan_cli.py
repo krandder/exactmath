@@ -132,7 +132,11 @@ def _execute(request):
     if command == "check":
         target = plan if cap is None else plan.for_batch(cap)
         target.check_budget(**limits)
-        rows = [f"Verified {plan.expression}"]
+        rows = (
+            ["Verified formulas", *("  " + line for line in plan.expression.splitlines())]
+            if plan.output_names
+            else [f"Verified {plan.expression}"]
+        )
         rows.extend(f"  {name} in {spec!r}" for name, spec in plan.inputs)
         rows.extend(f"  Require {condition}" for condition in plan.require)
         for result in plan._results:

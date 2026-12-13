@@ -504,3 +504,64 @@ NaN encodings. Detailed reports identify register reuse, rounding scales,
 small constants and result names. **381 focused tests** passed. A repeat
 of seed 564989 reproduced the same 8,000 guard outcomes. Seed 271828
 again passed all 100,000 rational and 40,000 MPFR comparisons.
+
+## ExactMath 0.3.0 • shared checkout and differential tests
+
+The checkout specifies cents from 0 to 100,000 currency units, quantities
+from 1 through 100 and rates from 0 to 1 in ten-thousandths. It covers
+10,001,001,000,100 combinations without enumerating them. The plan rounds
+the tax to cents before adding it. Its four outputs include a Boolean
+shipping decision. A 100-row batch has a ceiling of 1,300 plan instructions,
+50-bit mathematical integers and zero lookup regions. Input decoding,
+iteration, allocation, building and verification are outside this count.
+
+Warm medians in microseconds on x86-64 Linux with Python 3.12.3 follow.
+Each version ran in a separate process. Each of the 11 repetitions checked
+10,000 orders against an independent integer-cent and Fraction calculation.
+Timing includes input conversion and production of all four answers.
+
+| Implementation | Steps per order | Bits | Build | Verify | Per order |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.2.0, four plans | 25 | 64 | 494.022 | 929.443 | 23.985 |
+| 0.3.0, four plans | 25 | 50 | 1896.978 | 2852.432 | 15.023 |
+| 0.3.0, shared | 13 | 50 | 1062.260 | 1330.684 | 8.274 |
+
+The shared calculation ran about 2.9 times as fast as four calls to the
+previous wheel on this workload. The additional checks increased build
+and verification time. The host is shared and no timing is guaranteed.
+`benchmarks/checkout_results.json` stores individual samples and answer
+digests. `benchmarks/plan_results.json` also records nine warm repetitions
+of six scalar workloads, including the hidden arctangent identity at a tie.
+
+Re-running the four stress commands from the 0.2.0 verification section
+passed 2,016 plan replays, 200,000 comparisons against Fraction, 80,000
+directed MPFR encoding checks, 400,000 general MPFR comparisons, 600
+identity replays and 55 nonzero perturbations. The guard program checks
+contracts by exhausting each two-dimensional grid with separate rational
+functions. Totals below exclude duplicate reruns of the same seed.
+
+| Guard seed | Contracts | Replayed | Accepted rows | Excluded rows | Failing inputs | Empty | Inconclusive |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 564989 | 8,000 | 1,514 | 36,015 | 38,171 | 3,611 | 1,932 | 943 |
+| 314159 | 16,000 | 2,984 | 72,925 | 73,291 | 7,266 | 3,810 | 1,940 |
+| 119287 | 12,000 | 2,318 | 55,114 | 58,468 | 5,348 | 2,903 | 1,431 |
+| Total | 36,000 | 6,816 | 164,054 | 169,930 | 16,225 | 8,645 | 4,314 |
+
+All reported failures reproduced and every claimed empty grid was empty.
+The inconclusive builds ran with lookup regions disabled. These are
+deliberately adversarial formulas and the proportions do not measure
+application success rates.
+
+```sh
+python benchmarks/stress_guards.py --seed 564989 --trials 8000
+python benchmarks/stress_guards.py --seed 314159 --trials 16000
+python benchmarks/stress_guards.py --seed 119287 --trials 12000
+python benchmarks/checkout.py --rows 10000 --repeats 11 --baseline-python /path/to/0.2.0/bin/python
+```
+
+The first full coverage run after branch handling passed **1,189 tests**
+in 75.65 seconds with **95%** combined coverage. The grouped formula
+display then gained a single list of named intermediates across results.
+The focused command, tracing, graph and guide tests passed **138 tests**
+including 200 named answers sharing a 51-node expression. The compact
+display leaves the serialized program and its evidence unchanged.

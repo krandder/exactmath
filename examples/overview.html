@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ExactMath · One checkout, four answers</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.5 system-ui,-apple-system,sans-serif;color:#133e34;background:#f8f8f3}
+body{margin:0}main{width:min(100%,1020px);margin:auto;padding:clamp(18px,4vw,42px)}
+header,.brand,nav,.line,footer,.switch{display:flex;align-items:center}
+header,footer,.line{justify-content:space-between;gap:10px}
+header{padding-bottom:16px;border-bottom:1px solid #d1dbd0}
+.brand{font:normal 29px/1 Georgia,serif;letter-spacing:-1.2px;gap:10px}
+.logo{display:grid;place-items:center;background:#174838;color:#ddf5aa;border-radius:10px;width:33px;height:33px;font:28px/1 Georgia,serif}
+small,.tag{font-size:11px;letter-spacing:.09em;text-transform:uppercase;font-weight:650;color:#42675a}
+h1{font:normal clamp(31px,4.6vw,47px)/1.11 Georgia,serif;letter-spacing:-1.3px;margin:27px 0 10px}
+.intro{margin:0 0 20px;font-size:16px;color:#48655b;max-width:72ch}
+input{position:absolute;opacity:0;width:1px;height:1px}
+nav,.switch{width:fit-content;gap:3px;padding:4px;border-radius:11px;background:#e8ede5;margin-bottom:14px}
+label{font-size:14px;cursor:pointer;text-align:center;border-radius:8px;padding:7px 17px;font-weight:560}
+#a:checked~nav [for=a],#b:checked~nav [for=b],#c:checked~nav [for=c],
+#r1:checked~.switch [for=r1],#r2:checked~.switch [for=r2],#r3:checked~.switch [for=r3]{background:white;box-shadow:0 1px 3px #143c3428}
+#a:focus-visible~nav [for=a],#b:focus-visible~nav [for=b],#c:focus-visible~nav [for=c],
+#r1:focus-visible~.switch [for=r1],#r2:focus-visible~.switch [for=r2],#r3:focus-visible~.switch [for=r3]{outline:2px solid #4e8358}
+section{display:none;grid-template-columns:1fr 1.08fr;overflow:hidden;border-radius:18px;min-height:286px}
+#a:checked~.receipt,#b:checked~.budget,#c:checked~.timing{display:grid}
+.panel{background:#e4efda;padding:24px 27px;display:flex;justify-content:center;flex-direction:column;min-width:0}
+.dark{background:#143e34;color:#f5f9ef}.dark .tag{color:#c7e3b0}
+.line{font-size:15px;margin-top:10px;font-variant-numeric:tabular-nums}
+.line b{font-weight:550}.yes{border:1px solid #afca99;border-radius:5px;padding:1px 8px;font-size:13px}
+.total{margin-top:16px;border-top:1px solid #b9d1aa;padding-top:12px}
+.big{font:normal 48px/1.1 Georgia,serif;letter-spacing:-1.7px}
+h2{font:normal 27px/1.16 Georgia,serif;margin:9px 0 6px}
+.note{font-size:14px;margin:10px 0 0;line-height:1.5}
+.dark .note{color:#d6e5da}
+code,pre{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+pre{font-size:clamp(12px,1.57vw,15px);line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0}
+pre b{color:#d6f699;font-weight:500}.switch{margin:11px 0 14px;background:#cfdfc5}
+.switch label{font-size:13px;padding:6px 12px}
+.answer span{display:none}
+#r1:checked~.answer .one,#r2:checked~.answer .hundred,#r3:checked~.answer .many{display:inline}
+.meter{height:9px;border-radius:2px;margin:5px 0 6px;background:#d0dfc6}
+.meter div{height:100%;border-radius:2px;background:#72977c}
+.meter .fast{background:#164f39}.timing .line{font-size:14px}.timing .big{color:#d4ef9b}
+.facts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:15px;margin:24px 0}
+.facts div{padding-left:13px;border-left:2px solid #9dba8b}
+.facts b{display:block;font:normal clamp(25px,3.6vw,32px)/1.2 Georgia,serif;letter-spacing:-.7px}
+.facts span,footer{font-size:13px;color:#49675c}
+footer{padding-top:16px;border-top:1px solid #d1dbd0}
+footer code{white-space:nowrap;background:#e9efe5;font-size:12px;padding:7px 10px;border-radius:6px}
+@media(max-width:780px){
+main{padding:22px}.panel{padding:20px}.facts{margin:19px 0}.note{font-size:13px}
+footer{font-size:12px}footer code{font-size:11px}section{min-height:265px}
+}
+@media(max-width:640px){
+main{padding:17px}section{grid-template-columns:1fr;min-height:0}
+.brand{font-size:23px}.logo{width:28px;height:28px;font-size:23px}
+header{padding-bottom:12px}h1{font-size:32px;margin:18px 0 9px}.intro{font-size:14px;margin-bottom:15px}
+nav{width:100%}nav label{flex:1;padding:6px 2px;font-size:13px}
+.panel{padding:16px 20px}.receipt .dark{display:none}.big{font-size:40px}
+.line{font-size:14px;margin-top:7px}.total{margin-top:12px;padding-top:10px}
+.facts{gap:7px;margin:15px 0}.facts div{padding-left:7px}.facts b{font-size:23px}
+.facts span{display:block;font-size:12px;line-height:1.3}
+#b:checked~.facts,#c:checked~.facts,.optional{display:none}
+#b:checked~footer,#c:checked~footer{margin-top:12px}
+h2{font-size:22px}footer{display:block;padding-top:11px}footer code{display:inline-block;margin-top:7px}
+.timing .tag+.big{font-size:32px}.note{margin-top:7px}.timing .line{font-size:13px}
+.switch{margin:7px 0}.switch label{padding:5px 11px}
+}
+@media(max-height:820px){
+main{padding-block:14px}header{padding-bottom:10px}h1{margin:14px 0 6px;font-size:30px}
+.intro{margin-bottom:11px;font-size:14px}nav{margin-bottom:10px}.facts{margin:14px 0}
+.panel{padding-block:14px}footer{padding-top:10px}section{min-height:0}
+.note{font-size:13px}pre{font-size:12px;line-height:1.45}
+}
+@media(max-width:640px) and (max-height:820px), (max-width:380px) and (max-height:920px), (max-height:680px){
+.intro,footer code,.optional{display:none}h1{font-size:26px;margin:12px 0}
+.panel{padding:11px 15px}.facts{margin:12px 0}.facts b{font-size:22px}
+.line{margin-top:5px}.big{font-size:34px}.note{margin-top:5px}.meter{margin:3px 0;height:6px}
+}
+@media(max-height:640px){.facts,footer,.receipt .dark,.dark .tag,.budget h2{display:none}.receipt{grid-template-columns:1fr}
+header{border-bottom:0;padding:0}h1{font-size:23px}.panel{padding-block:10px}main{padding-block:10px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><span class="logo">=</span>ExactMath</div><small>Python · 0.3.0</small></header>
+<h1>One checkout, four verified answers.</h1>
+<p class="intro">Write the formula once. Before the first order arrives, check how much work it can take and how every half cent will round.</p>
+<input type="radio" id="a" name="page" checked>
+<input type="radio" id="b" name="page">
+<input type="radio" id="c" name="page">
+<nav aria-label="Explore the example"><label for="a">Receipt</label><label for="b">Work limits</label><label for="c">Speed</label></nav>
+<section class="receipt">
+  <div class="panel">
+    <span class="tag">3 items at $19.99 each</span>
+    <div class="line">Subtotal <b>$59.97</b></div>
+    <div class="line">Tax at 7.5% <b>$4.50</b></div>
+    <div class="line">Free shipping <b class="yes">Yes</b></div>
+    <div class="line total">Total <span class="big">$64.47</span></div>
+    <p class="note">Tax comes to $4.49775. The formula rounds it once, then adds it to the subtotal.</p>
+  </div>
+  <div class="panel dark">
+    <span class="tag">Inside the Python function</span>
+    <pre>subtotal = price * quantity
+charge = <b>round(subtotal * tax, 2)</b>
+
+return {
+    "subtotal": subtotal,
+    "tax": charge,
+    "total": subtotal + charge,
+    "free_shipping": subtotal &gt;= 50,
+}</pre>
+  </div>
+</section>
+<section class="budget">
+  <div class="panel">
+    <span class="tag">Choose an order limit</span>
+    <input type="radio" id="r1" name="rows">
+    <input type="radio" id="r2" name="rows" checked>
+    <input type="radio" id="r3" name="rows">
+    <div class="switch"><label for="r1">1</label><label for="r2">100</label><label for="r3">10,000</label></div>
+    <div class="answer big"><span class="one">13</span><span class="hundred">1,300</span><span class="many">130,000</span></div>
+    <div>maximum plan instructions</div>
+    <p class="note">Arithmetic and rounding use at most 50 bits per integer. Time depends on the machine.</p>
+  </div>
+  <div class="panel dark">
+    <span class="tag">Before deployment</span>
+    <h2>Check the full input range.</h2>
+    <p class="note">Prices range from $0 to $100,000 in cents, quantities from 1 to 100 and tax from 0% to 100% in steps of 0.01%.</p>
+    <p class="note">A second checker verifies integer operations. Full replay also checks the formula and its proofs.</p>
+    <p class="note optional">An invalid order stops the batch and identifies its row.</p>
+  </div>
+</section>
+<section class="timing">
+  <div class="panel">
+    <span class="tag">Median microseconds per order</span>
+    <div class="line">0.2 · Four plans <b>23.99</b></div><div class="meter"><div style="width:100%"></div></div>
+    <div class="line">0.3 · Four plans <b>15.02</b></div><div class="meter"><div style="width:62.6%"></div></div>
+    <div class="line">0.3 · Shared plan <b>8.27</b></div><div class="meter"><div class="fast" style="width:34.5%"></div></div>
+    <p class="note">11 runs of 10,000 orders on one Linux host. Every answer matched a separate calculation in cents.</p>
+  </div>
+  <div class="panel dark">
+    <span class="tag">This checkout workload</span>
+    <div class="big">2.9× faster</div>
+    <p class="note">Computing the four results together cuts the work from 25 instructions to 13 per order.</p>
+    <p class="note">The extra checks cost more up front. Building rose from 0.49 to 1.06 ms and verification from 0.93 to 1.33 ms.</p>
+  </div>
+</section>
+<div class="facts">
+  <div><b>10 trillion+</b><span>input combinations</span></div>
+  <div><b>13 steps</b><span>per order at most</span></div>
+  <div><b>0 searches</b><span>for proofs at runtime</span></div>
+</div>
+<footer><span>Local build · Both Python import names work.</span><code>python examples/checkout.py</code></footer>
+</main>
+</body>
+</html>

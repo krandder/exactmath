@@ -412,7 +412,13 @@ def _terms(outputs, inputs, require):
         with _location(name, t):
             fields.append((name, parse(t)))
     guards = tuple(parse(t) for t in require)
-    expression = ", ".join(f"{name} = {t}" if grouped else str(t) for name, t in outputs)
+    if not grouped:
+        expression = str(outputs[0][1])
+    elif all(isinstance(t, str) for _, t in outputs):
+        expression = "\n".join(f"{name} = {t}" for name, t in outputs)
+    else:
+        definitions, names = Term.describe(tuple(t for _, t in fields))
+        expression = "\n".join([*definitions, *(f"{name} = {names[t]}" for name, t in fields)])
     return fields, guards, expression, _json(source)
 
 

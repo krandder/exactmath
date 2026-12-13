@@ -59,9 +59,16 @@ class Term:
         return False
 
     def __str__(self):
+        definitions, names = self.describe((self,))
+        return ", ".join([*definitions, names[self]])
+
+    @staticmethod
+    def describe(roots):
         # Name reused intermediates. Display size stays linear in the graph.
-        nodes = ordered(self)
+        nodes = ordered(*roots)
         uses = {}
+        for t in roots:
+            uses[t] = uses.get(t, 0) + 1
         for t in nodes:
             for arg in t.args:
                 uses[arg] = uses.get(arg, 0) + 1
@@ -87,7 +94,7 @@ class Term:
                 definitions.append(f"{name} = {value}")
                 value = name
             names[t] = value
-        return ", ".join([*definitions, names[self]])
+        return definitions, names
 
     def evaluate(self, values):
         results = {}
@@ -228,16 +235,18 @@ def exact_constant(term: Term) -> Fraction | None:
 def encode_source(outputs, checks):
     """Text stays verbatim. Python terms use indices into a postorder table."""
     nodes, refs = [], {}
+    roots = [t for _, t in outputs if isinstance(t, Term)]
+    roots.extend(t for t in checks if isinstance(t, Term))
+    if roots:
+        for t in ordered(*roots):
+            refs[t] = len(nodes)
+            nodes.append([t.op, t.text, [refs[a] for a in t.args]])
 
     def reference(root):
         if isinstance(root, str):
             return root
         if not isinstance(root, Term):
             raise CompileError("Supply a formula as text.")
-        for t in ordered(root):
-            if t not in refs:
-                refs[t] = len(nodes)
-                nodes.append([t.op, t.text, [refs[a] for a in t.args]])
         return refs[root]
 
     return {

@@ -22,6 +22,7 @@ inputs once. ExactMath can then check the formula before the first call.
 ```python
 import exactmath as em
 
+
 @em.function(
     price=em.Input(0, 100_000, places=2),
     tax=em.Input(0, 1, places=4),
@@ -31,6 +32,7 @@ import exactmath as em
 )
 def total(price, tax):
     return price * (1 + tax)
+
 
 assert total("19.99", "0.075") == "21.49"
 assert total.grid_size == 100_010_010_001
@@ -125,6 +127,93 @@ the division. If you never want to accept zero, `people=em.Input(1, 12)`
 is simpler. Multiple requirements run in order. A check may rely on earlier
 checks. The decorator also accepts `require=lambda people: people > 0`.
 
+### Return several answers and check a whole batch
+
+This example calculates tax on the subtotal, rounds the tax to cents and
+then adds it to the bill. Free shipping depends on the subtotal before
+tax. The four results share one calculation.
+
+```python
+import exactmath as em
+
+
+@em.function(
+    price=em.Input(0, 100_000, places=2),
+    quantity=em.Input(1, 100),
+    tax=em.Input(0, 1, places=4),
+    places=2,
+    max_steps=13,
+    max_bits=50,
+    max_cases=0,
+)
+def receipt(price, quantity, tax):
+    subtotal = price * quantity
+    charge = round(subtotal * tax, 2)
+    return {
+        "subtotal": subtotal,
+        "tax": charge,
+        "total": subtotal + charge,
+        "free_shipping": subtotal >= 50,
+    }
+
+
+assert receipt("19.99", 3, "0.075") == {
+    "subtotal": "59.97",
+    "tax": "4.50",
+    "total": "64.47",
+    "free_shipping": True,
+}
+
+# Reject the build if the bound for 100 orders exceeds this budget.
+orders = receipt.for_batch(100, max_steps=1_300, max_bits=50)
+bills = orders([("19.99", 3, "0.075"), ("1.00", 1, "0.005")])
+assert [bill["total"] for bill in bills] == ["64.47", "1.00"]
+```
+
+For a single list, `receipt.batch(rows)` works directly. Each row can be
+a tuple, a list or a dictionary of named inputs. A plan with one input also
+accepts individual values as rows. For an iterator, supply `max_rows` or
+use a prepared batch as above. A failure raises `InputError` with a
+one-based `error.row` and returns no partial list. Checking for overflow
+can read one extra row from an iterator. An iterator's own work and side
+effects are outside the guarantee.
+
+Text formulas also accept a dictionary of output names and formulas.
+Numeric fields use the same output settings. Comparisons remain Boolean.
+The cost includes every final result. The batch stores lookup regions
+and proofs once. See [the complete checkout example](examples/checkout.py)
+for a build script and a separate startup check. Run it with
+`python examples/checkout.py` to see the 13 instructions, the half-cent
+rounding cases and the error for a bad order.
+
+### Understand a refusal
+
+`analyze` runs the same checks as `compile` and gives you a report. A
+successful report contains the callable plan, so you only build once.
+
+```python
+import exactmath as em
+
+people = em.Input(0, 12)
+report = em.analyze("100 / people", people=people, places=2)
+assert not report.ok
+assert report.issue.code == "domain"
+assert report.issue.example == {"people": "0"}
+print(report.explain())
+
+fixed = em.analyze("100 / people", people=people, require="people > 0", places=2)
+assert fixed.ok and fixed.plan(3) == "33.33"
+```
+
+A `domain` issue includes a checked failing input. `unproved` means the
+compiler could not prove safety under the selected rules. For example,
+an interval for `x² - 2` can include zero even when x must be an integer.
+A small grid can be checked exhaustively if lookup regions are allowed.
+`empty` signals contradictory requirements. A `budget` issue identifies
+the limit in `issue.setting` and gives the bound in `issue.needed` when
+known. Failed builds also expose the issue as `CompileError.diagnostic`.
+For a named result, `issue.output` identifies the affected field when available.
+
 ### Choose inputs and outputs
 
 - `Input(low, high)` includes both ends and accepts integers. Add
@@ -143,7 +232,7 @@ checks. The decorator also accepts `require=lambda people: people > 0`.
   independently of the final mode. Compiled formulas treat exact zero as
   positive. Negative nonzero numbers that round to zero retain a minus sign.
 - Use ordinary Python arithmetic, `abs`, `round`, ExactMath functions such
-  as `em.sqrt`, and one final comparison in a decorated function. Its body
+  as `em.sqrt`, and comparisons as output fields in a decorated function. Its body
   runs **once at definition time** with symbolic inputs. Python evaluates
   constants and side effects then. Avoid input-dependent branches, identity
   tests such as `x is None`, and inspecting the type of a symbolic value.
@@ -189,6 +278,12 @@ Every accepted input is covered. Calls never start a symbolic search.
 Set `max_cases=0` during compilation or call `plan.check_budget(max_cases=0)`
 to accept only arithmetic plans.
 
+Input requirements use real rational arithmetic. If an output uses a
+complex logarithm or root on variable inputs, the compiler can check
+the original expression at each allowed point on a small grid. The final
+answer must be real. For example, `sqrt(x+complex(0,0))^2` is defined at
+negative x, while the real formula `sqrt(x)^2` requires x ≥ 0.
+
 If the proof fails, narrow the ranges, add a valid requirement, or raise
 the appropriate limit. For example, rounding `sin(x)` on a huge grid may
 require too many regions. Rejection can mean the analysis is conservative.
@@ -218,6 +313,55 @@ results. It applies to the computation, including verification when
 loading a plan. File handling and process startup can add time. Use an
 external memory limit for unfamiliar formulas. See the
 [executable application examples](examples/compiled.py).
+
+### Inspect the generated work
+
+```python
+import exactmath as em
+
+plan = em.compile(
+    {"share": "bill / people", "under_limit": "bill / people <= 5"},
+    bill=em.Input(0, 100, places=2),
+    people=em.Input(0, 10),
+    require="people > 0",
+    places=2,
+)
+print(plan.explain(details=True))
+saved = plan.to_json()
+audit = em.audit_budget(saved, max_steps=10, max_bits=20, max_cases=0)
+assert audit.max_steps == 10
+loaded = em.Plan.from_json(saved)
+assert loaded(10, 3) == {"share": "3.33", "under_limit": True}
+```
+
+Every new plan passes a separate arithmetic checker before it becomes
+callable. It derives bounds for the generated integer operations, checks
+that guards precede dependent divisions and validates the sizes and
+shapes of lookup tables. The optional `audit_budget` check does only this
+part. It can run independently with standard Python on a version 2 plan.
+
+```sh
+python -I -S src/schanuel/_audit.py checkout.json --max-steps 8 --max-bits 64
+```
+
+Use **`Plan.from_json` or `exactmath check` for full verification**. A wrong
+stored answer might fit in exactly the same number of bits as the right
+one. Full verification also reconstructs the calculation, checks the
+mathematical evidence and compares every instruction and stored answer.
+The loader still accepts version 1 scalar artifacts from 0.2.0.
+
+Named outputs and batches work in the terminal too.
+
+```sh
+exactmath compile --output 'share=bill/people' --output 'under_limit=bill/people<=5' \
+  --input bill 0 100 2 --input people 0 10 0 --require 'people>0' --places 2 > split.json
+exactmath check split.json --details --max-rows 20 --max-steps 200
+echo '[[10,3],[20,2]]' | exactmath run split.json --batch - --max-rows 20
+```
+
+A batch is a JSON array. The command preserves exact decimal and fraction
+results as strings, IEEE bits as hexadecimal strings and Booleans as JSON
+Booleans. A failure reports the row and emits no partial answer.
 
 ## Python in three levels
 
@@ -308,8 +452,8 @@ from exactmath import Complex, exp, i, log, pi, real_roots
 ((r, multiplicity),) = real_roots([-pi, -1, 0, 0, 0, 1])
 assert multiplicity == 1 and r**5 == r + pi
 assert r.to_fixed(8) == "1.35048396"
-assert exp(i*pi) == -1
-assert log(Complex(-1)) == i*pi
+assert exp(i * pi) == -1
+assert log(Complex(-1)) == i * pi
 ```
 
 Coefficients run from the constant term upwards. `real_roots` returns
@@ -381,9 +525,12 @@ python -m pip install -e '.[test]'
 python -m pytest -q
 python examples/recipes.py
 python examples/compiled.py
+python examples/checkout.py
 python benchmarks/stress.py
 python benchmarks/stress_plans.py
+python benchmarks/stress_guards.py
 python benchmarks/plans.py --repeats 9
+python benchmarks/checkout.py --rows 10000 --repeats 11
 python benchmarks/bench.py --repeats 9
 ```
 
@@ -398,3 +545,7 @@ orientation predicate, a double-rounding trap and polynomial roots.
 [Benchmark data](benchmarks/results.json) records the environment, batch
 sizes and warm timings. [Plan measurements](benchmarks/plan_results.json)
 separate build, verification, repeated calls and calculator parsing.
+[Checkout measurements](benchmarks/checkout_results.json) compare four
+separate calls with one shared plan. For the third comparison, add
+`--baseline-python /path/to/old/environment/bin/python` to the checkout
+benchmark, using an environment with ExactMath 0.2.0 installed.

@@ -22,10 +22,10 @@
         "proofs": 0
       },
       "median_us": {
-        "build": 174.19,
-        "verify": 383.86,
-        "compiled": 17.15,
-        "calculator": 289.17
+        "build": 588.83,
+        "verify": 914.38,
+        "compiled": 6.35,
+        "calculator": 119.12
       },
       "batch": {
         "build": 1,
@@ -49,10 +49,10 @@
         "proofs": 0
       },
       "median_us": {
-        "build": 202.96,
-        "verify": 368.12,
-        "compiled": 7.97,
-        "calculator": 142.66
+        "build": 820.41,
+        "verify": 1136.01,
+        "compiled": 4.83,
+        "calculator": 90.65
       },
       "batch": {
         "build": 1,
@@ -72,15 +72,15 @@
       "bounds": {
         "strategy": "arithmetic",
         "max_steps": 8,
-        "max_bits": 95,
+        "max_bits": 75,
         "cases": 0,
         "proofs": 0
       },
       "median_us": {
-        "build": 155.28,
-        "verify": 376.07,
-        "compiled": 9.39,
-        "calculator": 134.86
+        "build": 691.29,
+        "verify": 1008.43,
+        "compiled": 6.9,
+        "calculator": 161.97
       },
       "batch": {
         "build": 1,
@@ -103,10 +103,10 @@
         "proofs": 0
       },
       "median_us": {
-        "build": 572.75,
-        "verify": 819.61,
-        "compiled": 6.11,
-        "calculator": 177.09
+        "build": 986.38,
+        "verify": 1254.03,
+        "compiled": 4.22,
+        "calculator": 163.48
       },
       "batch": {
         "build": 1,
@@ -123,16 +123,16 @@
       "grid_before_requirements": "2000000001",
       "bounds": {
         "strategy": "arithmetic",
-        "max_steps": 4,
+        "max_steps": 2,
         "max_bits": 37,
         "cases": 0,
         "proofs": 1
       },
       "median_us": {
-        "build": 47793.95,
-        "verify": 21085.76,
-        "compiled": 5.42,
-        "calculator": 444.39
+        "build": 32404.98,
+        "verify": 19290.94,
+        "compiled": 3.37,
+        "calculator": 369.37
       },
       "batch": {
         "build": 1,
@@ -155,10 +155,10 @@
         "proofs": 2
       },
       "median_us": {
-        "build": 7577.53,
-        "verify": 9153.43,
-        "compiled": 3.19,
-        "calculator": 77.43
+        "build": 9954.22,
+        "verify": 10660.8,
+        "compiled": 3.13,
+        "calculator": 106.31
       },
       "batch": {
         "build": 1,
