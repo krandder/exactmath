@@ -565,3 +565,37 @@ display then gained a single list of named intermediates across results.
 The focused command, tracing, graph and guide tests passed **138 tests**
 including 200 named answers sharing a 51-node expression. The compact
 display leaves the serialized program and its evidence unchanged.
+
+## ExactMath 0.3.0 • installation and release checks
+
+The final branch run passed **1,190 tests in 69.69 seconds** with **95%**
+combined coverage. Ruff lint and formatting passed on all 68 Python files.
+The separate arithmetic checker reached 97% and the specializer 98%.
+These results used CPython 3.12.3, python-flint 0.9.0, FLINT 3.6.0 and
+SymPy 1.14.0 on x86-64 Linux.
+
+The wheel and source archive installed in two fresh virtual environments.
+Both passed pip check. Tests ran outside the checkout in isolated Python
+mode and checked the paths of the imported modules. Both installations
+passed all 11 Python guide snippets, three application scripts, both import
+and command names, seven terminal demonstrations, calculator certificate
+transfer, grouped CLI builds, streamed JSON input, stricter consumer limits
+and row errors without partial output. The packaged arithmetic checker ran
+with `-I -S` and rejected a 49-bit budget on the 50-bit receipt.
+
+With relation search and new sign decisions disabled, each install verified
+the two saved 0.2.0 application plans and three historical fixtures, then
+ran a 100-order batch. The receipt was also verified and used in separate
+command processes. The installed wheel's local calculator passed Chromium
+at 1280×840, 820×768, 390×844 and 320×720. The standalone checkout overview
+passed all three views and three order limits at 21 viewport sizes from
+320 to 1440 pixels wide.
+
+The distribution is local. No artifact was uploaded to a package registry.
+The general identity search still depends on complex Schanuel for its
+termination argument. An accepted plan requires no runtime proof search.
+The separate arithmetic checker and full replay serve different purposes.
+Only full replay rederives the source calculation and verifies mathematical
+evidence. Neither establishes a formal theorem about the implementation or
+authenticates an artifact. Large build and verification workloads still
+need appropriate host resource limits.
