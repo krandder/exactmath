@@ -132,7 +132,9 @@ class _Checker:
         self.guards = 0
         self.values = []
         self.different = set()
-        self.ordered = set()
+        self.edges = {}
+        self.differences = {}
+        self.zero = None
         self.instructions = []
         self.width = 1
         self.local = 1
@@ -142,10 +144,37 @@ class _Checker:
         self.width = max(self.width, self.local)
         _need(self.width <= self.max_bits, f"Unproved max_bits bound. Program needs {self.width}.")
 
+    def order(self, a, b):
+        """Search actual guard edges for a weak or strict path from a to b."""
+        if a == b:
+            return 1
+        pending = [(a, 1)]
+        best = {}
+        while pending:
+            node, strength = pending.pop()
+            if best.get(node, 0) >= strength:
+                continue
+            best[node] = strength
+            for target, edge in self.edges.get(node, ()):
+                pending.append((target, max(strength, edge)))
+        return best.get(b, 0)
+
+    def difference(self, x, a, b):
+        forward, reverse = self.order(a, b), self.order(b, a)
+        distinct = (a, b) in self.different or forward == 2 or reverse == 2
+        if not forward and not reverse and not distinct:
+            return x
+        return _clip(x, Q(0) if forward else x.lo, Q(0) if reverse else x.hi, nonzero=distinct)
+
     def get(self, i, *, numeric=True):
         _need(type(i) is int and 0 <= i < len(self.values), "Register used before definition.")
         x = self.values[i]
         _need(not numeric or x.predicate is None, "Predicate used as a number.")
+        if not x.predicate:
+            if self.zero is not None and self.edges:
+                x = self.difference(x, i, self.zero)
+            if i in self.differences:
+                x = self.difference(x, *self.differences[i])
         return x
 
     def constrain(self, predicate):
@@ -160,9 +189,9 @@ class _Checker:
             self.values[a] = _clip(x, x.lo, x.hi, nonzero=y.lo == y.hi == 0)
             self.values[b] = _clip(y, y.lo, y.hi, nonzero=x.lo == x.hi == 0)
             return
-        self.ordered.add((a, b))
+        self.edges.setdefault(a, []).append((b, 2 if op == ">" else 1))
         if op == "=":
-            self.ordered.add((b, a))
+            self.edges.setdefault(b, []).append((a, 1))
             self.values[a] = _clip(x, y.lo, y.hi)
             self.values[b] = _clip(y, x.lo, x.hi)
             return
@@ -181,6 +210,8 @@ class _Checker:
             _need(b == s, "Input scale differs from its grid.")
             return _Range(Q(left, s), Q(right, s), max(abs(left), abs(right)), s, s)
         if op == "constant":
+            if a == 0:
+                self.zero = i
             _need(b > 0, "Nonpositive constant denominator.")
             return _Range(Q(a, b), Q(a, b), abs(a), b, b)
         if op == "guard":
@@ -241,8 +272,11 @@ class _Checker:
                 num, den, scale = n + m, x.scale, x.scale
             else:
                 num, den = n * e + m * d, d * e
-            lo = max(Q(0), min(ends)) if subtract and (a, b) in self.ordered else min(ends)
-            return _Range(lo, max(ends), num, den, scale, subtract and (a, b) in self.different)
+            x = _Range(min(ends), max(ends), num, den, scale)
+            if subtract:
+                self.differences[i] = (a, b)
+                return self.difference(x, a, b)
+            return x
         if op == "*":
             ends = [u * v for u, v in corners]
             lo = max(Q(0), min(ends)) if a == b else min(ends)

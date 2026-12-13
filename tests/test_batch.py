@@ -118,11 +118,14 @@ def test_structured_diagnostic_with_replayable_witness_and_fix():
 
 def test_no_counterexample_for_an_inconclusive_domain_or_a_budget():
     options = {"x": em.Input(-3, 3)}
-    invalid = em.analyze("1/(x^2-2)", **options)
+    invalid = em.analyze("1/(x^2-2)", **options, max_cases=0)
     assert invalid.issue.code == "unproved" and invalid.issue.example is None
     assert "Failing" not in invalid.explain()
+    complete = em.compile("1/(x^2-2)", **options, max_cases=7)
+    assert complete.bounds.strategy == "partition"
+    assert em.Plan.from_json(complete.to_json()) == complete
     for x in range(-3, 4):
-        assert em.parse("1/(x^2-2)", x=x).rational == Fraction(1, x * x - 2)
+        assert complete(x) == em.parse("1/(x^2-2)", x=x).rational == Fraction(1, x * x - 2)
     for expr, kwargs, setting in [
         ("x+1", {"max_steps": 2}, "max_steps"),
         ("x^4", {"max_bits": 3}, "max_bits"),
@@ -160,3 +163,104 @@ def test_grid_equality_and_contradictory_guards():
     for guards in ["x=1.5", ("x<0", "x>=0"), ("x>0", "x<1")]:
         issue = em.analyze("x", x=em.Input(-100, 100), require=guards).issue
         assert issue.code == "empty" and issue.example is None
+
+
+@pytest.mark.parametrize(
+    "guards,relation",
+    [
+        (("start<=middle", "middle<end"), lambda x, y, z: x <= y < z),
+        (("middle<=end", "start<middle"), lambda x, y, z: x < y <= z),
+        (("middle=start", "middle<end"), lambda x, y, z: x == y < z),
+        (("end-start<5", "middle>=start", "end>middle"), lambda x, y, z: z - x < 5 and x <= y < z),
+    ],
+)
+def test_guards_prove_a_transitive_strict_order(guards, relation):
+    spec = em.Input(-3, 3)
+    plan = em.compile(
+        {"rate": "1/(end-start)", "distance": "sqrt(end-start)"},
+        start=spec,
+        middle=spec,
+        end=spec,
+        require=guards,
+        places=3,
+        max_cases=0,
+    )
+    assert em.audit_budget(plan.to_json()) == plan.audit()
+    for x in range(-3, 4):
+        for y in range(-3, 4):
+            for z in range(-3, 4):
+                if relation(x, y, z):
+                    assert plan(x, y, z) == {
+                        "rate": em.Real(Fraction(1, z - x)).to_fixed(3),
+                        "distance": em.sqrt(z - x).to_fixed(3),
+                    }
+                else:
+                    with pytest.raises(em.InputError):
+                        plan(x, y, z)
+
+
+@pytest.mark.parametrize(
+    "guards",
+    [
+        ("x^2<=x+0", "x+0<x^2"),
+        ("x<=y", "y<=z", "z<x"),
+        ("x=y", "y=z", "z!=x"),
+        ("x!=y", "y>=z", "z>=x", "x>=y"),
+    ],
+)
+def test_an_empty_contract_is_explained_before_codegen(guards):
+    spec = em.Input(-10, 10)
+    req = em.analyze("x", x=spec, y=spec, z=spec, require=guards)
+    assert req.issue.code == "empty" and req.issue.expression == guards[-1]
+
+
+def test_zero_and_reverse_differences_from_guard_paths():
+    spec = em.Input(-10, 10)
+    plan = em.compile(
+        {"positive": "1/x", "negative": "1/(-x)", "gap": "1/(y-x)"},
+        x=spec,
+        y=spec,
+        require=("x>y", "y>=0"),
+    )
+    assert plan(4, 2) == {
+        "positive": Fraction(1, 4),
+        "negative": Fraction(-1, 4),
+        "gap": Fraction(-1, 2),
+    }
+    with pytest.raises(em.InputError):
+        plan(0, -1)
+    with pytest.raises(em.CompileError, match="may be zero"):
+        em.compile("1/x", x=spec, y=spec, require=("x>=y", "y>=0"))
+
+
+def test_constant_domain_failure_supplies_a_valid_input_even_after_guards():
+    a = em.analyze({"bad": "1/0", "good": "x"}, x=em.Input(-5, 5), require="x>0")
+    assert a.issue.code == "domain" and a.issue.output == "bad" and int(a.issue.example["x"]) > 0
+
+
+@pytest.mark.parametrize(
+    "guards",
+    [
+        ("x-0.1=round(x*4)", "x*0>x-0.1"),
+        ("0.3!=x", "0.3<=x"),
+    ],
+)
+def test_grid_refinement_rechecks_prior_comparisons(guards):
+    issue = em.analyze("x", x=em.Input("-0.3", "0.3", places=1), require=guards).issue
+    assert issue.code == "empty"
+
+
+def test_rounding_and_open_bounds_across_guard_edges():
+    spec = em.Input("-0.3", "0.3", places=1)
+    p = em.compile(
+        "1/((x+y)/2+x+0.1)", x=spec, y=spec, require=("0>(x+y)/2", "(x+y)/2>=x+0.1"), max_cases=0
+    )
+    assert p("-0.3", "0.1") == Fraction(-10, 3)
+    assert em.audit_budget(p.to_json()) == p.audit()
+
+
+def test_an_inconclusive_arithmetic_check_can_still_discover_a_true_failure():
+    # A root outside the bounded witness samples is found by exhaustive cover.
+    params = {"x": em.Input(0, 36)}
+    result = em.analyze("1/(x^2-49)", **params, max_cases=37)
+    assert result.issue.code == "domain" and result.issue.example == {"x": "7"}

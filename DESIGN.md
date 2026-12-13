@@ -511,3 +511,22 @@ the same final exact rounding functions as the interpreter.
 This is a trusted code generator. The separate checker establishes
 properties of its input instructions. Equivalence between generated code
 and the interpreter is tested, without a formal derivation.
+
+### Ordered requirements
+
+A successful comparison a ≥ b adds a directed edge from a to b. A strict
+comparison marks its edge strict. Equality adds both weak edges. A path
+with at least one strict edge is strict. The compiler maintains the
+transitive closure incrementally. The checker instead follows the original
+edges when an instruction needs a sign. Both can use the sign of a
+difference computed before a guard for later operations, without moving
+the guard or using it to justify earlier arithmetic. A cycle containing
+unequal endpoints or an incompatible grid intersection rejects an empty
+contract. The analysis does not decide every possible empty contract.
+
+For exact rational arithmetic the compiler can reuse a checked sum b+c
+in (a+b)+c. The same applies to products. The reuse table contains only
+terms with established rational values. A failed interval domain proof
+without a concrete failure can proceed to a finite cover if regions are
+allowed. In particular x²−2 can straddle zero on an integer interval even
+though no integer is a root. All reachable leaves must still be proved.

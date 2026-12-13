@@ -467,3 +467,21 @@ named outputs, shows individual instruction widths, checks aggregate
 budgets and returns a complete JSON array or an error with a row number.
 Seed 314159 passed 100,000 Fraction checks and 40,000 MPFR encodings after
 switching to generated Python functions. No native compiler is required.
+
+## Guard chains and discrete domains
+
+Independent exhaustive testing found that conflicting constraints could
+surface as an internal checker disagreement. The compiler now tests
+order cycles and rechecks prior comparisons after tightening grid bounds.
+It can certify division by end−start from start ≤ middle and middle < end,
+in either guard order. Directly checked intermediate sums and products
+are reused when grouping permits. A guard can establish a later use of an
+already computed difference. An inconclusive domain proof can use a finite
+cover, while a demonstrated invalid input still rejects the build.
+
+The focused rerun passed **75 tests**. The generated guard program uses
+separate Python Fraction expressions for every operation. Seed 119287
+tested 12,000 contracts, replayed 2,318 accepted plans, checked 55,114
+results, 58,468 exclusions and 5,348 failing inputs. It independently
+confirmed 2,903 empty grids. Another 1,431 contracts were conservatively
+rejected with no witness in arithmetic-only mode.

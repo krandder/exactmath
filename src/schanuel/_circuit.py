@@ -41,6 +41,7 @@ class Circuit:
         self.nonnegative = set()
         self.distinct = set()
         self.ordered = set()
+        self.strict = set()
         self.constants = {}
         for axis, (name, spec) in enumerate(inputs.items()):
             size = max(abs(spec.lower), abs(spec.upper))
@@ -102,7 +103,7 @@ class Circuit:
             self.constants[q] = self.put(Step("constant", n, d), Facts(q, q, abs(n), d))
         return self.constants[q]
 
-    def domain_error(self, index, term, relation, message):
+    def witness(self, index=None, relation=None):
         """Probe boundedly for a real witness. A miss can never justify a plan."""
         options = []
         for spec in self.inputs.values():
@@ -112,24 +113,28 @@ class Circuit:
                 if spec.scale % q.denominator == 0:
                     trials.append(int(q * spec.scale))
             options.append(tuple(dict.fromkeys(x for x in trials if lo <= x <= hi)))
-        example = None
         for ticks in islice(product(*options), 128):
             try:
-                n, _ = execute(self.steps, ticks)[index]
+                registers = execute(self.steps, ticks)
             except InputError:
                 continue
-            if not _COMPARE[relation](n, 0):
-                example = tuple(
+            if index is None or not _COMPARE[relation](registers[index][0], 0):
+                return tuple(
                     (name, _fixed(value, spec.places))
                     for (name, spec), value in zip(self.inputs.items(), ticks, strict=True)
                 )
-                break
+        return None
+
+    def domain_error(self, index, term, relation, message):
+        example = self.witness(index, relation)
         text = str(term)
         suggestion = (
             f'Add require="{text} {relation} 0" or narrow the range.'
             if "@" not in text
             else "Check this intermediate in require or narrow the range."
         )
+        if term.closed:
+            suggestion = "Change the constant to satisfy the operation's domain."
         raise CompileError(
             message,
             code="domain" if example is not None else "unproved",
@@ -197,10 +202,8 @@ class Circuit:
         index = self.put(Step(instruction, a, b), facts)
         if op in ("*", "/") and a in self.nonzero and b in self.nonzero:
             self.nonzero.add(index)
-        if op == "-" and (a, b) in self.distinct:
-            self.nonzero.add(index)
-        if op == "-" and (a, b) in self.ordered:
-            self.nonnegative.add(index)
+        if op == "-":
+            self._difference(index, a, b)
         return index
 
     def power(self, a, k, term):
@@ -347,7 +350,22 @@ class Circuit:
                     result, base.args[0], ">=", "The square root input may be negative."
                 )
         elif op in ("+", "-", "*", "/"):
-            result = self.binary(op, self.lower(args[0]), self.lower(args[1]), args[1])
+            # Reassociate a+b+c when a prior guard already computed b+c.
+            # Only exact rational registers can appear in this table.
+            left, right = args
+            if (
+                not self.legacy
+                and op in ("+", "*")
+                and left.op == op
+                and left not in self.registers
+            ):
+                a, b = left.args
+                for pair in ((b, right), (right, b)):
+                    known = make(op, pair)
+                    if known in self.registers:
+                        left, right = a, known
+                        break
+            result = self.binary(op, self.lower(left), self.lower(right), right)
         elif op == "^" and (k := integer_exponent(args[1])) is not None:
             result = self.power(self.lower(args[0]), k, term)
         elif op == "neg":
@@ -371,6 +389,43 @@ class Circuit:
             raise NeedsCover
         self.registers[term] = result
         return result
+
+    def _difference(self, index, a, b):
+        if (a, b) in self.distinct or (a, b) in self.strict or (b, a) in self.strict:
+            self.nonzero.add(index)
+        if (a, b) in self.ordered:
+            self.nonnegative.add(index)
+
+    def _edge(self, a, b, strict):
+        # The old order is transitively closed. Any new path factors as
+        # an old prefix, the new edge, and an old suffix.
+        above = {a} | {u for u, v in self.ordered if v == a}
+        below = {b} | {v for u, v in self.ordered if u == b}
+        stronger = {
+            (u, v)
+            for u, v in product(above, below)
+            if strict or (u, a) in self.strict or (b, v) in self.strict
+        }
+        self.ordered.update(product(above, below))
+        self.strict.update(stronger)
+
+    def _relations(self, op, a, b, text):
+        if op != "!=":
+            self._edge(a, b, op == ">")
+        if op == "=":
+            self._edge(b, a, False)
+        if any((i, j) in self.ordered and (j, i) in self.ordered for i, j in self.distinct):
+            raise CompileError(f"No inputs can satisfy {text}.", code="empty", expression=text)
+        # A later check can certify a previously computed difference.
+        for index, step in enumerate(self.steps):
+            if step.op in ("-", "sub_same"):
+                self._difference(index, step.a, step.b)
+        if (zero := self.constants.get(Fraction(0))) is not None:
+            for u, v in self.ordered:
+                if v == zero:
+                    self.nonnegative.add(u)
+                if (u, v) in self.strict and zero in (u, v):
+                    self.nonzero.add(v if u == zero else u)
 
     def guard(self, term: Term, text: str):
         if term.op not in _COMPARE:
@@ -401,7 +456,8 @@ class Circuit:
             if x.lo == x.hi == 0:
                 self.nonzero.add(b)
         if op in (">", ">=", "="):
-            self.ordered.add((a, b))
+            if self.legacy:
+                self.ordered.add((a, b))
             if y.lo >= 0:
                 self.nonnegative.add(a)
             if op == ">" and y.lo >= 0 or y.lo > 0:
@@ -410,16 +466,36 @@ class Circuit:
                 self.nonzero.add(b)
 
         if not self.legacy:
+            self._relations(op, a, b, text)
             # Tighten subsequent uses only. A fixed denominator converts strict
             # inequalities to closed grid bounds, even for negative endpoints.
             if op in (">", ">=", "="):
                 self._refine(a, y.lo, y.hi if op == "=" else x.hi, op == ">", False, text)
                 self._refine(b, x.lo if op == "=" else y.lo, x.hi, False, op == ">", text)
-                if op == "=":
-                    self.ordered.add((b, a))
             elif op == "!=":
                 self._refine(a, x.lo, x.hi, False, False, text)
                 self._refine(b, y.lo, y.hi, False, False, text)
+            self._check_feasible(text)
+
+    def _check_feasible(self, text):
+        # New grid bounds can contradict a previous guard on a different register.
+        empty = any(
+            (i in self.nonzero and f.lo == f.hi == 0) or (i in self.nonnegative and f.hi < 0)
+            for i, f in enumerate(self.facts)
+        )
+        for a, b in self.ordered | self.distinct:
+            x, y = self.facts[a], self.facts[b]
+            different = (a, b) in self.distinct or (a, b) in self.strict
+            if (
+                (a, b) in self.ordered
+                and (x.hi < y.lo or different and x.hi == y.lo)
+                or different
+                and x.lo == x.hi == y.lo == y.hi
+            ):
+                empty = True
+                break
+        if empty:
+            raise CompileError(f"No inputs can satisfy {text}.", code="empty", expression=text)
 
     def _refine(self, index, lo, hi, open_lo, open_hi, text):
         x = self.facts[index]

@@ -28,7 +28,7 @@ from ._runtime import (
 )
 from ._specialize import specialize
 from .certificate import _object
-from .real import _sign_recorder
+from .real import DomainError, _sign_recorder
 from .rounding import Rounding
 
 _FORMAT = "exactmath-plan-v2"
@@ -325,14 +325,25 @@ def analyze(expression, **options) -> Analysis:
 
 
 @contextmanager
-def _location(name, term):
+def _location(name, term, circuit=None):
     try:
         yield
     except CompileError as exc:
         exc.locate(name, term)
         raise
     except (ValueError, TypeError, ArithmeticError, RecursionError) as exc:
-        problem = CompileError(f"Cannot compile this formula. {exc}")
+        message = f"Cannot compile this formula. {exc}"
+        if (
+            circuit is not None
+            and term.closed
+            and isinstance(exc, (DomainError, ZeroDivisionError))
+        ):
+            example = circuit.witness()
+            problem = CompileError(
+                message, code="domain" if example is not None else "unproved", example=example
+            )
+        else:
+            problem = CompileError(message)
         problem.locate(name, term)
         raise problem from exc
 
@@ -396,7 +407,7 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
         depth = cases = 0
         results = []
         for name, term in fields:
-            with _location(name, term):
+            with _location(name, term, circuit):
                 output = Output(
                     "boolean" if term.predicate else kind,
                     0 if term.predicate else places or 0,
@@ -406,7 +417,13 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
                     index, output = circuit.finish(term, output)
                     results.append(Result(name, index, output))
                     width = max(width, circuit.width)
-                except NeedsCover:
+                except (NeedsCover, CompileError) as reason:
+                    # A range that includes a singularity can be inconclusive
+                    # on a discrete grid. A checked witness must never be ignored.
+                    if isinstance(reason, CompileError) and (
+                        reason.diagnostic.code != "unproved" or legacy or cases >= max_cases
+                    ):
+                        raise
                     if cases >= max_cases:
                         raise CompileError(
                             f"Cannot certify this with arithmetic alone within max_cases={max_cases}. "
