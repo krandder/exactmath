@@ -16,6 +16,32 @@ The Python import and terminal command are both `exactmath`. The original
 `schanuel` imports and command still work. This project is separate from
 the JavaScript package `exact-math`.
 
+For a one-off calculation, use `calc`. For an application, describe the
+inputs once. ExactMath can then check the formula before the first call.
+
+```python
+import exactmath as em
+
+@em.function(
+    price=em.Input(0, 100_000, places=2),
+    tax=em.Input(0, 1, places=4),
+    places=2,
+    max_steps=8,
+    max_bits=64,
+)
+def total(price, tax):
+    return price * (1 + tax)
+
+assert total("19.99", "0.075") == "21.49"
+assert total.grid_size == 100_010_010_001
+print(total.explain())
+```
+
+This accepts a price in cents and a tax rate in ten-thousandths. The
+example covers more than 100 billion combinations with six instructions
+and integers up to 45 bits wide. Compilation fails if the formula cannot
+meet the requested limits. [See how to check a formula](#check-a-formula-before-deployment).
+
 ## Start here
 
 From this checkout, use Python 3.11 or newer and a platform with a
@@ -68,6 +94,130 @@ Parentheses control grouping. Powers associate to the right. Implicit
 multiplication has the same priority as `*` and `/`, so `2/3π` means
 `(2/3) × π`. Use `2/(3π)` for the other grouping. Decimal rounding uses
 nearest with ties to even unless you choose another mode.
+
+## Check a formula before deployment
+
+A **plan** is a callable formula with checked input ranges, output rounding
+and work limits. Use the Python decorator above or write the formula as
+calculator text. Both build the same kind of plan.
+
+```python
+import exactmath as em
+
+share = em.compile(
+    "bill / people",
+    bill=em.Input(0, 1000, places=2),
+    people=em.Input(0, 12),
+    require="people > 0",
+    places=2,
+)
+assert share(bill="10.00", people=3) == "3.33"
+
+try:
+    share(10, 0)
+except em.InputError as error:
+    print(error)  # Inputs must satisfy people > 0.
+```
+
+Without the requirement, zero people would be allowed and compilation
+would raise `CompileError`. A requirement is checked on every call, before
+the division. If you never want to accept zero, `people=em.Input(1, 12)`
+is simpler. Multiple requirements run in order. A check may rely on earlier
+checks. The decorator also accepts `require=lambda people: people > 0`.
+
+### Choose inputs and outputs
+
+- `Input(low, high)` includes both ends and accepts integers. Add
+  `places=2` for multiples of 0.01. A plan accepts plain decimal text,
+  integers, finite `Decimal` and `Fraction` values exactly on the grid.
+  It rejects binary floats, excess precision and out-of-range values.
+  Use `"0.1"` for one tenth. Strings use a decimal point without spaces
+  or exponents. Very long redundant encodings can be rejected.
+- A comparison returns a Boolean. An arithmetic formula returns an exact
+  `Fraction` when that can be established. For a rounded answer, choose
+  `places=n` for a fixed decimal string or `binary="f32"` or `"f64"` for
+  IEEE bits as an integer. The default rounds to nearest with ties to even.
+  Use `mode=em.Rounding.TOWARD_POSITIVE`, for example, to round upwards.
+- Final rounding happens once. Use `round(x, 2)` inside a formula to round
+  a line item to cents before summing. This operation uses ties to even
+  independently of the final mode. Compiled formulas treat exact zero as
+  positive. Negative nonzero numbers that round to zero retain a minus sign.
+- Use ordinary Python arithmetic, `abs`, `round`, ExactMath functions such
+  as `em.sqrt`, and one final comparison in a decorated function. Its body
+  runs **once at definition time** with symbolic inputs. Python evaluates
+  constants and side effects then. Avoid input-dependent branches, identity
+  tests such as `x is None`, and inspecting the type of a symbolic value.
+  The guarantee covers the returned formula. Use `require` for input checks.
+  Names must be lowercase and cannot be calculator functions or constants.
+  Use `inputs={"places": em.Input(0, 9)}` for a name that overlaps an option.
+
+### Know what the budget means
+
+```python
+from exactmath import Input, Plan, compile
+
+area = compile("pi * radius²", radius=Input(0, 10**10, places=2), places=2)
+assert area(7) == "153.94"
+assert area.bounds.max_steps == 5
+
+# Build once, keep the JSON with the application and verify it at startup.
+saved = area.to_json()
+verified = Plan.from_json(saved)
+verified.check_budget(max_steps=5, max_bits=300, max_cases=0)
+assert verified("0.50") == "0.79"
+```
+
+| Option | Default | What it limits |
+| --- | ---: | --- |
+| `max_steps` | 256 | Instructions on the longest call path, including guards and final output |
+| `max_bits` | 4,096 | Width of mathematical integers in plan arithmetic, rounding and stored answers |
+| `max_cases` | 256 | Regions if a formula needs a lookup tree |
+
+An instruction can be a division, an integer square root or an output
+conversion. These limits describe bounded work, with no promise of a
+specific time in milliseconds. Input decoding, memory allocation, Python
+overhead, building the plan and checking a saved plan are outside the
+instruction count. Reuse the verified object across calls.
+
+Rational arithmetic, integer powers, line rounding, distances, and many
+comparisons compile to integer operations. A closed coefficient such as π
+can often be eliminated for a particular comparison or rounded output.
+The compiler can also prove that a whole region has one answer. It splits
+unresolved regions or solves individual grid points during the build.
+Every accepted input is covered. Calls never start a symbolic search.
+`plan.grid_size` counts the input combinations before requirements.
+Set `max_cases=0` during compilation or call `plan.check_budget(max_cases=0)`
+to accept only arithmetic plans.
+
+If the proof fails, narrow the ranges, add a valid requirement, or raise
+the appropriate limit. For example, rounding `sin(x)` on a huge grid may
+require too many regions. Rejection can mean the analysis is conservative.
+There is no silent approximation or fallback to the general solver.
+
+### Use a build script
+
+Each `--input` takes a name, minimum, maximum and decimal places. Set the
+last number to zero for integers. A nonzero exit status signals failure.
+
+```sh
+exactmath compile 'price * (1 + tax)' --input price 0 100000 2 \
+  --input tax 0 1 4 --places 2 --timeout 30 > checkout.json
+exactmath check checkout.json --max-steps 8 --max-bits 64 --timeout 30
+exactmath run checkout.json price=19.99 tax=0.075
+```
+
+The last command prints `21.49`. It checks the saved plan each time.
+For a server, call `Plan.from_json` once at startup. Loading rebuilds the
+plan and verifies recorded signs without searching for new relations.
+Check the formula, ranges and requirements against what you intended to
+deploy. The checksum detects accidental changes and provides no sender
+authentication. Pin dependency versions for repeatable evidence replay.
+
+The optional CLI timeout stops a child process and discards incomplete
+results. It applies to the computation, including verification when
+loading a plan. File handling and process startup can add time. Use an
+external memory limit for unfamiliar formulas. See the
+[executable application examples](examples/compiled.py).
 
 ## Python in three levels
 
@@ -196,8 +346,8 @@ or untrusted certificate like a computational workload.
 
 Values are finite expressions built from rationals, algebraic roots,
 field operations, π, exponential and logarithmic functions, trigonometry,
-inverse trigonometry and their implemented combinations. A parser variable
-must already have a value. Arbitrary user functions, implicit transcendental
+inverse trigonometry and their implemented combinations. A variable in a one-off calculation
+must already have a value. Compiled inputs have finite decimal grids. Arbitrary user functions, implicit transcendental
 equations, Euler’s constant and ζ(3) are outside this language.
 
 A strict interval separation proves a sign. A zero needs either an exact
@@ -211,8 +361,9 @@ formal verification or independent audit.
 
 Precision grows on demand. Memory, time and native machine limits still
 apply. Large elimination problems, close conjugates and very long outputs
-can be expensive. The Python API has no fixed precision ceiling or
-wall-clock guarantee. The web UI limits each calculation to 15 seconds,
+can be expensive. The general real API has no fixed precision ceiling or
+wall-clock guarantee. Compiled input and output scales support up to
+100,000 places, subject to the chosen plan limits. The web UI limits each calculation to 15 seconds,
 10,000 fractional places and, on Linux, 768 MiB of address space. It
 returns an error when it cannot produce a verified answer. The local
 calculator is intended for one computer. Avoid exposing it to a network.
@@ -229,7 +380,10 @@ limits. The parser uses a dedicated grammar with no Python `eval`.
 python -m pip install -e '.[test]'
 python -m pytest -q
 python examples/recipes.py
+python examples/compiled.py
 python benchmarks/stress.py
+python benchmarks/stress_plans.py
+python benchmarks/plans.py --repeats 9
 python benchmarks/bench.py --repeats 9
 ```
 
@@ -242,4 +396,5 @@ and evidence model. [STATUS.md](STATUS.md) records the test runs and known
 limits. [The recipes](examples/recipes.py) show compounding, a geometric
 orientation predicate, a double-rounding trap and polynomial roots.
 [Benchmark data](benchmarks/results.json) records the environment, batch
-sizes and warm timings.
+sizes and warm timings. [Plan measurements](benchmarks/plan_results.json)
+separate build, verification, repeated calls and calculator parsing.

@@ -334,3 +334,33 @@ binade, subnormal and overflow transitions. A 5,000-digit decimal input
 and its saved plan round-trip without changing Python's integer limit.
 A subsequent **141 tests** passed across the compiler and executable
 guide, including zero allowed lookup regions at build time.
+
+## Reproducible application workloads
+
+The new seeded test generator builds arithmetic, absolute value, rounding,
+min/max, powers and guarded-by-construction division expressions alongside a
+separate implementation in Python Fraction. Seeds 271828 and 314159 each
+replayed 1,008 plans and checked 100,000 rational results plus 40,000 IEEE
+encodings. The IEEE oracle uses both directed 3,000-bit MPFR bounds for π,
+exact rational scaling and offsets, and final MPFR rounding. Both endpoints
+must agree. These runs exercise nearest-even and the three directed modes.
+Exact boundary tests separately cover nearest-away.
+
+Nine warm batches on this shared Linux host gave the following medians in
+microseconds. The calculator column includes parsing each expression. The
+compiled column includes input conversion and checks. See
+`benchmarks/plan_results.json` for the formula, sample, bounds and batch
+sizes. Repeated identical inputs can benefit from ordinary solver caches.
+
+| Formula | Build | Verify | Compiled call | Calculator |
+| --- | ---: | ---: | ---: | ---: |
+| Checkout | 174.19 | 383.86 | 17.15 | 289.17 |
+| Checked division | 202.96 | 368.12 | 7.97 | 142.66 |
+| Distance predicate | 155.28 | 376.07 | 9.39 | 134.86 |
+| Circle area | 572.75 | 819.61 | 6.11 | 177.09 |
+| Arctangent identity at a decimal tie | 47,793.95 | 21,085.76 | 5.42 | 444.39 |
+| Interval partition | 7,577.53 | 9,153.43 | 3.19 | 77.43 |
+
+These measurements demonstrate the cost of rebuilding or replaying a plan
+for each request. A long-running application should load and check it once.
+Wall-clock measurements on a shared host vary and provide no deadline.
