@@ -223,3 +223,65 @@ def test_every_plan_is_checked_at_build_and_full_replay(monkeypatch):
         with pytest.raises(em.CompileError, match="test fault") as fail:
             f()
         assert fail.value.diagnostic.code == "audit"
+
+
+def test_standalone_enforces_the_consumers_budget_and_guard_is_not_a_result():
+    plan = guarded()
+    raw = plan.to_json()
+    p = plan.bounds
+    assert (
+        em.audit_budget(raw, max_steps=p.max_steps, max_bits=p.max_bits, max_cases=0)
+        == plan.audit()
+    )
+    for limit in [
+        {"max_steps": 0},
+        {"max_bits": p.max_bits - 1},
+        {"max_steps": True},
+        {"max_cases": -1},
+    ]:
+        with pytest.raises(em.AuditError):
+            em.audit_budget(raw, **limit)
+    data = json.loads(raw)
+    guard = next(i for i, step in enumerate(data["program"]["steps"]) if step[0] == "guard")
+    data["program"]["outputs"][1][5] = guard
+    rejected(data)
+
+
+def test_refuse_stored_nan_and_bad_fraction_denominators():
+    plan = em.compile("sin(x)", x=em.Input(1, 1), binary="f32")
+    data = json.loads(plan.to_json())
+    data["program"]["outputs"][0][-1][0] = hex(0x7F800001)
+    rejected(data)
+    data = json.loads(em.compile("2^x", x=em.Input(-3, -3)).to_json())
+    data["program"]["outputs"][0][-1][0][1] = "0x0"
+    rejected(data)
+
+
+def test_details_identify_reused_registers_and_final_lookups():
+    p = em.compile(
+        {
+            "a": "min(x,y)",
+            "b": "round(x/2,1)",
+            "c": "sqrt(x²+y²)",
+            "d": "sin(x)",
+            "e": "hypot(x,y) < y",
+        },
+        x=em.Input(-2, 2),
+        y=em.Input(-3, 3),
+        places=2,
+    )
+    text = p.explain(details=True)
+    assert "min(#1, #2)" in text and "emit c from √#" in text and "lookup d" in text
+    assert "round #" in text and " < #" in text
+    assert "1 bit " in text
+    assert "to 1 place " in text and "constant 2" in text
+
+
+def test_explain_intermediate_scales_and_readable_input_errors():
+    f = em.compile("round(x/3, -2) + 1/2", x=em.Input(1, 500))
+    details = f.explain(details=True)
+    assert "to nearest 100" in details and "constant 1/2" in details
+    with pytest.raises(em.InputError, match="whole number between 1 and 500"):
+        f("1.1")
+    with pytest.raises(em.InputError, match=r"at most 1 decimal place\."):
+        em.Input(0, 1, places=1).read("price", "0.15")

@@ -10,12 +10,14 @@ from typing import ClassVar
 from weakref import WeakValueDictionary
 
 from ._runtime import CompileError
+from .complex import Complex
 from .decision import Decision
 from .graph import ordered
 from .parser import _COMPARE, _CONSTANTS, _FUNCTIONS, _binary, _call, _Parser, as_real
 from .real import Real
 
 _ARITHMETIC = ("+", "-", "*", "/", "^")
+_REAL_PROJECTIONS = {"re", "im", "arg", "abs", "ceil", "floor", "round", "min", "max", "hypot"}
 _LITERAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
@@ -27,10 +29,34 @@ class Term:
     args: tuple[Term, ...]
     text: str
     closed: bool
+    uses_complex: bool
 
     @property
     def predicate(self):
         return self.op in _COMPARE
+
+    def needs_complex_evaluation(self):
+        """Keep principal complex branches separate from real-only identities.
+
+        Field operations on real-valued complex constants can still use the
+        integer circuit. Projecting such a value before a logarithm, root or
+        power could change the domain. Evaluate those expressions as written.
+        """
+        if self.closed or not self.uses_complex:
+            return False
+        checked = set()
+        for t in ordered(self):
+            if t.closed or not t.uses_complex:
+                continue
+            if t.op not in ("+", "-", "*", "/", "neg") and not t.predicate:
+                return True
+            for arg in t.args:
+                if arg.closed and arg.uses_complex and arg not in checked:
+                    value = arg.evaluate({})
+                    if isinstance(value, Complex) and not value.imag.is_zero():
+                        return True
+                    checked.add(arg)
+        return False
 
     def __str__(self):
         # Name reused intermediates. Display size stays linear in the graph.
@@ -96,7 +122,15 @@ def make(op: str, args: tuple[Term, ...] = (), text: str = "") -> Term:
         if t is None:
             if any(a.predicate for a in args):
                 raise CompileError("A comparison must be a whole result or an input requirement.")
-            t = Term(op, args, text, op != "input" and all(a.closed for a in args))
+            closed = op != "input" and all(a.closed for a in args)
+            uses_complex = (
+                op in ("complex", "conj")
+                or (op == "constant" and text == "i")
+                or any(a.uses_complex for a in args)
+            )
+            if closed and op in _REAL_PROJECTIONS:
+                uses_complex = False
+            t = Term(op, args, text, closed, uses_complex)
             _terms[key] = t
         return t
 

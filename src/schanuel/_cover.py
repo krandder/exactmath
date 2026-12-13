@@ -39,7 +39,18 @@ def _truth(op, difference: Ball):
 
 class Cover:
     def __init__(
-        self, inputs, guards, steps, term, output, max_cases, max_steps, max_bits, *, legacy=False
+        self,
+        inputs,
+        guards,
+        steps,
+        term,
+        output,
+        max_cases,
+        max_steps,
+        max_bits,
+        *,
+        legacy=False,
+        complex_points=False,
     ):
         self.inputs = inputs
         # An unused axis cannot affect guards, domain or output. One arbitrary
@@ -51,6 +62,7 @@ class Cover:
         self.guards = guards
         self.steps = steps
         self.term = term
+        self.complex_points = complex_points
         self.output = output
         self.max_cases = max_cases
         self.max_steps = max_steps
@@ -134,6 +146,10 @@ class Cover:
             for guard in self.guards:
                 if self.truth(guard, values) is False:
                     return Leaf(None)
+            if self.complex_points:
+                # The ball rules below assume real intermediate operations.
+                # At a singleton the original typed expression is evaluated.
+                return None
             if self.term.op in _COMPARE:
                 truth = self.truth(self.term, values)
                 return None if truth is None else Leaf(truth)

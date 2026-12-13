@@ -28,6 +28,7 @@ from ._runtime import (
 )
 from ._specialize import specialize
 from .certificate import _object
+from .parser import as_real
 from .real import DomainError, _sign_recorder
 from .rounding import Rounding
 
@@ -155,13 +156,41 @@ class Plan:
             return summary
         lines = [summary, "Checked instructions and temporary integer widths"]
         for i, row in enumerate(self.audit().instructions):
-            label = row.operation
-            if label == "input":
-                label += " " + self.inputs[i][0]
-            elif label == "guard":
-                label += " " + self._steps[i].message
-            lines.append(f"  {i + 1:>3}  {label:<18}  {row.bits:>5} bits   {row.sign}")
+            label = self._label(i, row.operation)
+            unit = "bit" if row.bits == 1 else "bits"
+            lines.append(f"  #{i + 1:<3}  {label:<26}  {row.bits:>5} {unit:<4}   {row.sign}")
         return "\n".join(lines)
+
+    def _label(self, i, op):
+        if i >= len(self._steps):
+            result = self._results[i - len(self._steps)]
+            if result.tree is not None:
+                return op
+            prefix = "√" if result.output.square_root else ""
+            return f"{op} from {prefix}#{result.index + 1}"
+        step = self._steps[i]
+        a, b = step.a, step.b
+        if op == "input":
+            return "input " + self.inputs[a][0]
+        if op == "constant":
+            if max(a.bit_length(), b.bit_length()) > 48:
+                return op
+            return f"constant {a}" if b == 1 else f"constant {a}/{b}"
+        if op == "guard":
+            return "guard " + step.message
+        if op == "round":
+            digits = len(_fixed(abs(b), 0)) - 1
+            if b < 0:
+                unit = str(-b) if digits <= 12 else f"10^{digits}"
+                return f"round #{a + 1} to nearest {unit}"
+            return f"round #{a + 1} to {digits} {'place' if digits == 1 else 'places'}"
+        if op in ("neg", "abs", "floor", "ceil"):
+            return f"{op} #{a + 1}"
+        if op in ("min", "max"):
+            return f"{op}(#{a + 1}, #{b + 1})"
+        left = "√" if op.startswith("sqrt") else ""
+        token = {"add_same": "+", "sub_same": "-"}.get(op, op.removeprefix("sqrt"))
+        return f"{left}#{a + 1} {token} #{b + 1}"
 
     def _record(self, *, include_proofs=True):
         places, binary, mode = self._settings
@@ -333,12 +362,21 @@ def _location(name, term, circuit=None):
         raise
     except (ValueError, TypeError, ArithmeticError, RecursionError) as exc:
         message = f"Cannot compile this formula. {exc}"
-        if (
-            circuit is not None
-            and term.closed
-            and isinstance(exc, (DomainError, ZeroDivisionError))
-        ):
+        if circuit is not None and isinstance(exc, (DomainError, ZeroDivisionError)):
             example = circuit.witness()
+            if example is not None and not term.closed:
+                # A failed intermediate projection need not invalidate the
+                # full expression. Only report an actual failing invocation.
+                try:
+                    result = term.evaluate(dict(example))
+                    if type(result) is not bool:
+                        as_real(result)
+                except (DomainError, ZeroDivisionError) as failure:
+                    message = f"Cannot compile this formula. {failure}"
+                except (ValueError, TypeError, ArithmeticError, RecursionError):
+                    example = None
+                else:
+                    example = None
             problem = CompileError(
                 message, code="domain" if example is not None else "unproved", example=example
             )
@@ -400,7 +438,11 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
     try:
         checks = tuple(map(str, require))
         for text, guard in zip(checks, guards, strict=True):
-            with _location(None, text):
+            with _location(None, guard, circuit):
+                if not legacy and guard.needs_complex_evaluation():
+                    raise CompileError(
+                        "Use real rational arithmetic in input requirements.", code="unproved"
+                    )
                 circuit.guard(guard, text)
         prefix = tuple(circuit.steps)
         width = circuit.width
@@ -413,7 +455,10 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
                     0 if term.predicate else places or 0,
                     mode,
                 )
+                complex_points = not legacy and term.needs_complex_evaluation()
                 try:
+                    if complex_points:
+                        raise NeedsCover
                     index, output = circuit.finish(term, output)
                     results.append(Result(name, index, output))
                     width = max(width, circuit.width)
@@ -441,6 +486,7 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
                         max_steps,
                         max_bits,
                         legacy=legacy,
+                        complex_points=complex_points,
                     )
                     tree = cover.build(tuple((s.lower, s.upper) for s in inputs.values()))
                     results.append(Result(name, -1, output, tree))

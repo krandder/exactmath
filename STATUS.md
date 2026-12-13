@@ -349,7 +349,7 @@ Exact boundary tests separately cover nearest-away.
 Nine warm batches on this shared Linux host gave the following medians in
 microseconds. The calculator column includes parsing each expression. The
 compiled column includes input conversion and checks. See
-`benchmarks/plan_results.json` for the formula, sample, bounds and batch
+`benchmarks/plan_results_0.2.0.json` for the formula, sample, bounds and batch
 sizes. Repeated identical inputs can benefit from ordinary solver caches.
 
 | Formula | Build | Verify | Compiled call | Calculator |
@@ -485,3 +485,22 @@ tested 12,000 contracts, replayed 2,318 accepted plans, checked 55,114
 results, 58,468 exclusions and 5,348 failing inputs. It independently
 confirmed 2,903 empty grids. Another 1,431 contracts were conservatively
 rejected with no witness in arithmetic-only mode.
+
+## Principal branches, diagnostics and arithmetic reports
+
+An adversarial check found that simplifying sqrt(x+0i)² and exp(log(x+0i))
+could label a valid negative x a domain error. The compiler now distinguishes
+explicit complex operations from real ones and preserves the original
+branch at each reachable point on a small grid. Closed real projections
+and field operations on verified real-valued constants still use integer
+arithmetic. Tests cover complex logarithms at zero, negative real roots,
+complex exponents, cancellation of imaginary parts, and a singularity
+inside a trigonometric identity. Failures inside larger expressions now
+include a checked row when one is available.
+
+The standalone checker also takes a consumer's own resource limits and
+rejects guard registers as values, invalid fraction denominators and stored
+NaN encodings. Detailed reports identify register reuse, rounding scales,
+small constants and result names. **381 focused tests** passed. A repeat
+of seed 564989 reproduced the same 8,000 guard outcomes. Seed 271828
+again passed all 100,000 rational and 40,000 MPFR comparisons.

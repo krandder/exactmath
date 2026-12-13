@@ -94,3 +94,63 @@ def test_depth_and_size_are_independent_budgets():
 def test_partitions_accept_extreme_underflow_without_expanding_digits():
     f = em.compile("exp(x)", x=Input(-1000000, -999998), places=4)
     assert all(f(x) == "0.0000" for x in range(-1000000, -999997))
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "exp(log(x+complex(0,0)))",
+        "sqrt(x+complex(0,0))^2",
+        "sqrt(x+conj(0))^2",
+        "x+i-i",
+        "abs(x+i)",
+        "re(log(complex(x,0)))",
+        "im(log(x+complex(0,0)))",
+    ],
+)
+def test_complex_intermediates_preserve_the_original_domain(expr):
+    spec = Input(-3, 2)
+    plan = em.compile(expr, x=spec, require="x!=0", places=4)
+    checked = Plan.from_json(plan.to_json())
+    for x in (-3, -2, -1, 1, 2):
+        assert checked(x) == em.calc(expr, x=x, places=4)
+    with pytest.raises(InputError):
+        checked(0)
+    if "log" in expr:
+        issue = em.analyze(expr, x=spec, places=4).issue
+        assert issue.code == "domain" and issue.example == {"x": "0"}
+
+
+def test_branch_sensitive_operations_do_not_supply_false_counterexamples():
+    spec = Input(-10, -1)
+    for expression in ("sqrt(x+complex(0,0))^2", "exp(log(x+complex(0,0)))"):
+        issue = em.analyze(expression, x=spec, max_cases=0).issue
+        assert issue.code == "budget" and issue.example is None
+        guard = em.analyze("x", x=spec, require=f"{expression} < 0").issue
+        assert guard.code == "unproved" and guard.example is None
+    for expression in ("sqrt(x)^2", "exp(log(x))"):
+        issue = em.analyze(expression, x=spec).issue
+        assert issue.code == "domain" and int(issue.example["x"]) < 0
+
+
+def test_real_valued_complex_constants_and_explicit_projections_stay_arithmetic():
+    huge = Input(-(10**12), 10**12)
+    plan = em.compile(
+        {"offset": "x+exp(i*pi)", "zero": "x+conj(0)", "project": "x^re(complex(2,0))"},
+        x=huge,
+        max_cases=0,
+    )
+    assert Plan.from_json(plan.to_json())(-3) == {"offset": -4, "zero": -3, "project": 9}
+
+
+def test_eager_complex_singularity_survives_a_trig_identity():
+    issue = em.analyze("sin(atan(i*x))²+cos(atan(i*x))²", x=Input(0, 1), places=2).issue
+    assert issue.code == "domain" and issue.example == {"x": "1"}
+
+
+@pytest.mark.parametrize("expr", ["x+sqrt(-1)", "x+log(0)", "1/(x+1/0)", "x+log(complex(0,0))"])
+def test_inner_constant_domain_failure_uses_a_checked_row(expr):
+    issue = em.analyze({"value": expr}, x=Input(-10, 10), require="x>0", places=3).issue
+    assert issue.code == "domain" and issue.output == "value" and int(issue.example["x"]) > 0
+    with pytest.raises((em.DomainError, ZeroDivisionError)):
+        em.parse(expr, **issue.example)

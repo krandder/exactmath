@@ -169,6 +169,7 @@ class _Checker:
     def get(self, i, *, numeric=True):
         _need(type(i) is int and 0 <= i < len(self.values), "Register used before definition.")
         x = self.values[i]
+        _need(x.predicate != ("guard",), "A guard produces no result.")
         _need(not numeric or x.predicate is None, "Predicate used as a number.")
         if not x.predicate:
             if self.zero is not None and self.edges:
@@ -304,6 +305,7 @@ class _Checker:
     def conversion(self, index, kind, p, root):
         x = self.get(index, numeric=kind != "boolean")
         n, d = x.numerator, x.denominator
+        self.charge(n, d)
         _need(not root or x.lo >= 0, "Unproved nonnegative square root input.")
         if kind == "boolean":
             _need(x.predicate or x.lo == x.hi and x.lo in (0, 1), "Unproved Boolean result.")
@@ -363,7 +365,14 @@ class _Checker:
             elif kind == "boolean":
                 _need(type(value) is bool, "Invalid stored Boolean.")
             else:
-                _need(0 <= _int(value) < 1 << int(kind[1:]), "Invalid stored IEEE encoding.")
+                code = _int(value)
+                sign, infinity = (
+                    (1 << 31, 0x7F800000) if kind == "f32" else (1 << 63, 0x7FF0000000000000)
+                )
+                _need(
+                    0 <= code < 2 * sign and code % sign <= infinity,
+                    "Invalid stored IEEE encoding.",
+                )
         return count, depth
 
 
@@ -447,7 +456,9 @@ def _object(pairs):
     return obj
 
 
-def audit_budget(text: str | bytes) -> ArithmeticAudit:
+def audit_budget(
+    text: str | bytes, *, max_steps=None, max_bits=None, max_cases=None
+) -> ArithmeticAudit:
     """Check only the v2 integer program's safety and cost, without source replay."""
     try:
         record = json.loads(text, object_pairs_hook=_object)
@@ -460,6 +471,15 @@ def audit_budget(text: str | bytes) -> ArithmeticAudit:
             record, sort_keys=True, separators=(",", ":"), allow_nan=False
         ).encode()
         _need(hashlib.sha256(encoded).hexdigest() == digest, "Invalid plan checksum.")
+        for key, limit in (
+            ("max_steps", max_steps),
+            ("max_bits", max_bits),
+            ("max_cases", max_cases),
+        ):
+            if limit is not None:
+                _need(type(limit) is int and limit >= 0, f"{key} must be a nonnegative integer.")
+                actual = record["bounds"]["cases" if key == "max_cases" else key]
+                _need(actual <= limit, f"Declared budget exceeds {key}={limit}.")
         return check_program(record)
     except AuditError:
         raise
@@ -481,9 +501,11 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
-    args = parser.parse_args()
+    for item in ("max-steps", "max-bits", "max-cases"):
+        parser.add_argument("--" + item, type=int)
+    args = vars(parser.parse_args())
     try:
-        result = audit_budget(args.path.read_bytes())
+        result = audit_budget(args.pop("path").read_bytes(), **args)
     except (OSError, AuditError) as error:
         parser.exit(2, f"Arithmetic check failed. {error}\n")
     print(

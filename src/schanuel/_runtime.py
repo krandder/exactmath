@@ -36,7 +36,7 @@ class Diagnostic:
         parts = []
         if self.output:
             parts.append(f"Output {self.output!r}.")
-        parts.append(self.message)
+        parts.append(self.message.rstrip(".") + "." if self._example else self.message)
         if self._example:
             parts.append("Failing input " + ", ".join(f"{k}={v}" for k, v in self._example) + ".")
         if self.suggestion:
@@ -203,9 +203,13 @@ class Input:
         except ValueError:
             pass
         lo, hi = (_fixed(n, self.places) for n in (self.lower, self.upper))
+        if not self.places:
+            hint = " Send an integer instead of a float." if type(value) is float else ""
+            raise InputError(f"{name} must be a whole number between {lo} and {hi}.{hint}")
         hint = ' Send a decimal as text, e.g. "1.25".' if type(value) is float else ""
+        unit = "decimal place" if self.places == 1 else "decimal places"
         raise InputError(
-            f"{name} must be between {lo} and {hi} with at most {self.places} decimal places.{hint}"
+            f"{name} must be between {lo} and {hi} with at most {self.places} {unit}.{hint}"
         )
 
 

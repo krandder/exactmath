@@ -296,12 +296,12 @@ assumption about the eventual termination of a future proof search.
 ### Python formula tracing
 
 The decorator invokes a trusted Python function once with symbolic parameters
-in declaration order. Numeric literals become grouped exact expressions.
-Arithmetic, a final comparison and optional requirements use the same
-parser and compiler as text formulas. Captured elementary constants are
-rendered with explicit grouping. A traced comparison cannot select a Python
-branch or serve as a number. Compilation stores only the resulting formula
-and contract. No callable is needed for evaluation or replay.
+in declaration order. Numeric literals become exact nodes in a graph.
+Arithmetic, comparisons and optional requirements use the same graph and
+compiler as text formulas. Captured elementary constants keep their original
+grouping. A traced comparison cannot select a Python branch or serve as a
+number. Compilation stores the graph, contract, program and evidence.
+The original callable is unnecessary for evaluation or replay.
 
 Only operations on the symbolic inputs participate in tracing. Python
 itself runs constant expressions, control flow independent of the inputs,
@@ -316,6 +316,18 @@ The integer-power rewrite requires a closed exponent whose ordinary
 evaluation produces a Real with an integer rational payload. An explicitly
 complex exponent uses a principal logarithm even when its imaginary part
 is zero. The rational circuit and the interval cover share this test.
+
+An explicit complex intermediate can also change a root or logarithm's
+domain, even when its imaginary part is zero. The graph records complex
+operations and stops propagating this flag at closed real projections.
+Field operations on closed complex constants may enter the real circuit
+once zero imaginary part has been established. For input-dependent complex
+branches the compiler instead evaluates the typed expression on individual
+grid points after guard checks. It uses no real interval rewrite on those
+branches. If too many points remain, the build fails on the region budget.
+This conservative path handles formulas such as sqrt(x+0i)² at negative x.
+An error on a nested constant is checked against the full formula at a
+candidate point before the diagnostic labels that point a failure.
 
 For a partition, the width includes the guarded input program, split
 thresholds (bounded by input ticks), stored integer numerators and
@@ -397,7 +409,7 @@ digit strings use GMP without changing the host interpreter's safety limit.
 
 ## Application compiler 0.3
 
-The next release targets one common job. A developer writes a calculation
+The compiler targets one common job. A developer writes a calculation
 once, checks it on an entire class of inputs, then uses it on an invoice
 or a batch of invoices. No tracing, planning or proof search is permitted
 inside that call.
@@ -435,11 +447,14 @@ inside that call.
   check correspondence with the intended formula and the stored answers.
   Keep the previous scalar artifact reader. No artifact supplies Python code.
 
-The relevant precedents are CVXPY for actionable rules, JAX for tracing
-and batching, Numba for function specialization, XLA for shared computations
-and Fiat Cryptography for checking generated arithmetic. The implementation
-will use Python integers and the existing exact solver. A separate executable
-checker is an engineering cross-check, not a proof in a theorem prover.
+The design draws on [CVXPY](https://www.cvxpy.org/tutorial/dcp/index.html)
+for actionable rules, [JAX](https://docs.jax.dev/en/latest/automatic-vectorization.html)
+for tracing and batching, [Numba](https://numba.readthedocs.io/en/stable/user/jit.html)
+for function specialization, [XLA](https://openxla.org/xla/architecture)
+for shared computations and [Fiat Cryptography](https://github.com/mit-plv/fiat-crypto)
+for the goal of checking generated arithmetic. The implementation uses Python
+integers and the existing exact solver. The separate executable checker is
+an engineering cross-check. It supplies no machine-checked theorem.
 
 Acceptance tests include old artifact replay, adversarial mutation with new
 checksums, exponential source expansion, shared guarded outputs, repeated
