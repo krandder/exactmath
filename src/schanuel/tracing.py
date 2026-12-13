@@ -75,6 +75,13 @@ def _text(x):
     )
 
 
+def _group(text):
+    """Keep simple comparisons readable in the saved contract and error messages."""
+    if re.fullmatch(r"[a-z][a-z0-9_]*|[0-9]+(?:[.][0-9]*)?", text):
+        return text
+    return f"({text})"
+
+
 def _infix(op, reverse=False):
     def apply(self, other):
         left, right = _text(self), _text(other)
@@ -85,7 +92,7 @@ def _infix(op, reverse=False):
         if self is other and op == "+":
             return Symbol(f"2*({left})")
         # A comparison is a top-level query in the shared grammar.
-        return Symbol(f"({left}) {op} ({right})", op in _COMPARE)
+        return Symbol(f"{_group(left)} {op} {_group(right)}", op in _COMPARE)
 
     return apply
 

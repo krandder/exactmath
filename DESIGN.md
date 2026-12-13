@@ -369,3 +369,28 @@ output. Starting a process, reading the source file and writing the
 result incur host overhead. A timeout is a cancellation mechanism for
 build or verification work, independent of the structural per-call proof.
 It supplies neither memory isolation nor a real-time execution guarantee.
+
+### Reachable IEEE exponents
+
+A nonzero integer pair (n,d) with |n| ≤ N and 1 ≤ d ≤ D lies in
+[1/D, N] in magnitude. Its binary order is between −ceil(log₂ D) and
+floor(log₂ N). A square root halves each order with downward integer
+division. Clamp to the representable exponent range to bound the largest
+left shift of the numerator and denominator separately. Exact zero has a
+dedicated path. Account for the full output width in either case.
+
+For the single-coefficient rule with b absent, |a·c| ≥ |c|/D when a and
+c are nonzero. Use a strict sign enclosure of c to bound its binary order
+from below, then subtract ceil(log₂ D). Clamp this lower exponent L to the
+normal exponent range. For a format with f fraction bits, use a boundary
+denominator 2^max(0, f+1−L). At a normal lower bound this includes every
+halfway point above 2^L and also ±2^L themselves, so the replacement cannot
+cross into a finer binade. At the minimum normal exponent the lattice
+includes all subnormal midpoints. Zero remains a boundary. With an offset
+or an inconclusive sign, use the full subnormal lattice.
+
+For fixed-point output, rounding performs divmod directly on unreduced
+integers with positive denominator. Common factors do not affect the
+quotient or the comparison of twice the remainder with the denominator.
+Plain decimal strings are decoded by shifting their exact digits. Long
+digit strings use GMP without changing the host interpreter's safety limit.

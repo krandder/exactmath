@@ -11,7 +11,7 @@ from fractions import Fraction
 from flint import fmpz
 
 from .parser import _COMPARE
-from .rounding import BINARY32, BINARY64, Rounding, _binary_order, _positive_mode, _ratio
+from .rounding import BINARY32, BINARY64, Rounding, _binary_order, _positive_mode, _round_ratio
 
 
 class CompileError(ValueError):
@@ -22,6 +22,14 @@ class InputError(ValueError):
     """An input is outside a compiled formula's contract."""
 
 
+_DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+
+
+def _digits(text: str) -> int:
+    # Stay below Python's smallest configurable decimal integer limit.
+    return int(text) if len(text) <= 600 else int(fmpz(text))
+
+
 def _units(value, places: int, scale: int) -> int:
     """Convert a decimal exactly, without consulting the decimal context."""
     if type(value) is int:
@@ -30,8 +38,16 @@ def _units(value, places: int, scale: int) -> int:
         if scale % value.denominator:
             raise ValueError
         return value.numerator * (scale // value.denominator)
-    if type(value) is str and re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)", value):
-        value = Decimal(value)
+    if type(value) is str:
+        if not _DECIMAL.fullmatch(value):
+            raise ValueError
+        whole, _, tail = value.lstrip("+-").partition(".")
+        tail = tail.rstrip("0")
+        if len(tail) > places:
+            raise ValueError
+        coefficient = _digits(whole + tail or "0")
+        result = coefficient * (10 ** (places - len(tail)) if tail else scale)
+        return -result if value.startswith("-") else result
     if type(value) is not Decimal or not value.is_finite():
         raise ValueError
     if not value:
@@ -42,13 +58,14 @@ def _units(value, places: int, scale: int) -> int:
         if -shift >= len(digits) or any(digits[shift:]):
             raise ValueError
         digits, shift = digits[:shift], 0
-    result = int(fmpz("".join(map(str, digits)))) * 10**shift
+    result = _digits("".join(map(str, digits))) * 10**shift
     return -result if sign else result
 
 
 def _fixed(units: int, places: int, negative: bool = False) -> str:
     sign = "-" if units < 0 or (not units and negative) else ""
-    digits = fmpz(abs(units)).str().zfill(places + 1)
+    digits = str(abs(units)) if units.bit_length() < 2000 else fmpz(abs(units)).str()
+    digits = digits.zfill(places + 1)
     if places:
         digits = digits[:-places] + "." + digits[-places:]
     return sign + digits
@@ -194,8 +211,8 @@ def round_pair(op: str, n: int, d: int, scale: int) -> tuple[int, int]:
     """A negative scale represents rounding to a multiple of abs(scale)."""
     mode = _INTEGER_MODES[op]
     if scale < 0:
-        return _ratio(Fraction(n, -d * scale), mode) * -scale, 1
-    return _ratio(Fraction(n * scale, d), mode), scale
+        return _round_ratio(n, -d * scale, mode) * -scale, 1
+    return _round_ratio(n * scale, d, mode), scale
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,7 +231,7 @@ class Output:
             if self.square_root:
                 units = _sqrt_round(n * 10 ** (2 * self.places), d, self.mode)
             else:
-                units = _ratio(Fraction(n * 10**self.places, d), self.mode)
+                units = _round_ratio(n * 10**self.places, d, self.mode)
             return _fixed(units, self.places, n < 0)
         fmt = BINARY32 if self.kind == "f32" else BINARY64
         if self.square_root:

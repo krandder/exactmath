@@ -104,7 +104,7 @@ def test_two_distances_square_root_guards_and_refusals():
     with pytest.raises(CompileError, match="negative"):
         em.compile("sqrt(x)", x=grid, binary="f64")
     with pytest.raises(CompileError, match="max_bits"):
-        em.compile("hypot(x,y)", x=grid, y=grid, binary="f64", max_bits=2048)
+        em.compile("hypot(x,y)", x=grid, y=grid, binary="f64", max_bits=64)
 
 
 @pytest.mark.parametrize("fmt", [BINARY32, BINARY64])
@@ -160,3 +160,31 @@ def test_compiled_hypot_against_eager_rounding(fmt, mode):
     for _ in range(50):
         x, y = [Q(rng.randrange(-(10**8), 10**8), 100) for _ in range(2)]
         assert f(x, y) == getattr(em.sqrt(x * x + y * y), f"to_{fmt}_bits")(mode)
+
+
+def test_normal_inputs_need_no_subnormal_shifts():
+    f = em.compile("x", x=Input(-1000, 1000), binary="f64", max_bits=64)
+    assert f.bounds.max_bits == 64
+    for x in (-1000, -1, 0, 1, 255, 1000):
+        assert f(x) == em.Real(x).to_f64_bits()
+    g = em.compile("sqrt(x)", x=Input(0, 1000), binary="f64", max_bits=128)
+    assert g.bounds.max_bits <= 128
+    assert g(3) == em.sqrt(3).to_f64_bits()
+    p = em.compile("pi*x", x=Input(-1000, 1000), binary="f64", max_bits=384)
+    assert p.bounds.max_bits <= 384
+    for x in (-1000, -1, 0, 1, 255, 1000):
+        assert p(x) == (em.pi * x).to_f64_bits()
+
+
+@pytest.mark.parametrize("exponent", [-1080, -1022, -151, -126, -1, 0, 16, 128, 1025])
+@pytest.mark.parametrize("fmt", ["f32", "f64"])
+@pytest.mark.parametrize("mode", list(Rounding))
+def test_reachable_binade_lattice(exponent, fmt, mode):
+    # The 1/100 grid tests the downward order bound for a non-power-of-two
+    # denominator. Include exact zero and negative inputs at both extremes.
+    expr = f"(pi * 2^({exponent}))*x"
+    plan = em.compile(
+        expr, x=Input(-10, 10, places=2), binary=fmt, mode=mode, max_cases=1, max_bits=8192
+    )
+    for x in (-10, Q(-1, 100), 0, Q(1, 100), 1, 10):
+        assert plan(x) == getattr(em.parse(expr, x=x), f"to_{fmt}_bits")(mode)

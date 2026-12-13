@@ -94,7 +94,8 @@ class Plan:
             if type(limit) is not int or limit < 0:
                 raise CompileError(f"{name} must be a nonnegative integer.")
             if actual > limit:
-                raise CompileError(f"The plan needs {actual}, exceeding {name}={limit}.")
+                unit = {"max_steps": "steps", "max_bits": "bits", "max_cases": "regions"}[name]
+                raise CompileError(f"The plan needs {actual} {unit}, exceeding {name}={limit}.")
 
     def explain(self) -> str:
         b = self.bounds
@@ -176,8 +177,9 @@ class Plan:
 def _build(expression, inputs, require, places, binary, mode, limits, evidence):
     max_bits, max_steps, max_cases = limits
     for name, limit in zip(("max_bits", "max_steps", "max_cases"), limits, strict=True):
-        if type(limit) is not int or limit < 1:
-            raise CompileError(f"{name} must be a positive integer.")
+        minimum = 0 if name == "max_cases" else 1
+        if type(limit) is not int or limit < minimum:
+            raise CompileError(f"{name} must be an integer of at least {minimum}.")
     if places is not None and (type(places) is not int or not 0 <= places <= 100_000):
         raise CompileError("Choose from 0 to 100,000 decimal places for a plan.")
     if binary not in (None, "f32", "f64") or binary is not None and places is not None:
@@ -207,6 +209,11 @@ def _build(expression, inputs, require, places, binary, mode, limits, evidence):
             count, width, cases = len(steps) + 1, circuit.width, 0
             strategy = "arithmetic"
         except NeedsCover:
+            if not max_cases:
+                raise CompileError(
+                    "Cannot certify this with arithmetic alone. "
+                    "Increase max_cases above 0 to allow a partition."
+                ) from None
             # Discard partial arithmetic. Only the input checks execute
             # before looking up a precomputed result.
             steps, index = prefix, -1
@@ -263,7 +270,7 @@ def compile(
     a string with places, or raw IEEE bits with binary="f32" or "f64".
     Requirements are checked before use. max_steps counts plan instructions,
     max_bits bounds arithmetic operands and max_cases limits proof regions.
-    These are per-call guarantees. Building and checking a plan can be costly.
+    Set max_cases=0 to require an arithmetic plan. Building and checking a plan can be costly.
     """
     try:
         specs = dict(inputs or {})

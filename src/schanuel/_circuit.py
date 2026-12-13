@@ -9,6 +9,7 @@ from ._cuts import NeedsCover, reduce_output
 from ._formula import Term, exact_constant, integer_exponent
 from ._runtime import CompileError, Input, Output, Step, round_pair
 from .parser import _COMPARE, as_real
+from .rounding import BINARY32, BINARY64
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,11 +359,17 @@ class Circuit:
                 scale = 10**output.places
                 self.bound(scale, x.n * scale + 1, 2 * x.d)
         elif output.kind in ("f32", "f64"):
-            # Subnormal quantum determines the greatest possible left
-            # shift of a numerator. The denominator shift is smaller.
-            shift = 149 if output.kind == "f32" else 1074
+            fmt = BINARY32 if output.kind == "f32" else BINARY64
+            # For a nonzero register n/d, 1/D <= |n/d| <= N. Zero takes
+            # a separate path. Only reachable binades can require shifts.
+            low, high = -(x.d - 1).bit_length(), max(1, x.n).bit_length() - 1
             if output.square_root:
-                self.bound((6 * x.n + 3 * x.d) << (2 * shift))
+                low, high = low // 2, high // 2
+            left = max(0, fmt.fraction - max(fmt.emin, low))
+            right = max(0, min(fmt.emax, high) - fmt.fraction)
+            self.bound(fmt.sign_bit)
+            if output.square_root:
+                self.bound((6 * x.n << (2 * left)) + (3 * x.d << (2 * right)))
             else:
-                self.bound(max(x.n, x.d) << (shift + 2))
+                self.bound(x.n << left, 2 * x.d << right)
         return index, output

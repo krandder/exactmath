@@ -31,16 +31,21 @@ _ZERO = Rounding.TOWARD_ZERO
 
 def _ratio(q: Fraction, mode: Rounding) -> int:
     """Round a rational to an integer, including negative ties."""
-    n, r = divmod(q.numerator, q.denominator)
+    return _round_ratio(q.numerator, q.denominator, mode)
+
+
+def _round_ratio(numerator: int, denominator: int, mode: Rounding) -> int:
+    """The denominator is positive. Cancellation is unnecessary for rounding."""
+    n, r = divmod(numerator, denominator)
     if not r or mode is _DOWN:
         return n
     if mode is _UP:
         return n + 1
     if mode is _ZERO:
-        return n + (q < 0)
+        return n + (numerator < 0)
     twice = 2 * r
-    tie_up = (n & 1) if mode is _EVEN else q > 0
-    return n + int(twice > q.denominator or (twice == q.denominator and tie_up))
+    tie_up = (n & 1) if mode is _EVEN else numerator > 0
+    return n + int(twice > denominator or (twice == denominator and tie_up))
 
 
 def _dyadic_integer(x: Dyadic, mode: Rounding) -> int:

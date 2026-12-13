@@ -322,3 +322,15 @@ A five-step deployment budget rejected the six-step checkout formula.
 Tests include cross-process replay of an identity, invalid requirements,
 an altered file and a worker timeout that returned no result. The Python
 API exposes the same independent budget check and the original grid size.
+
+## Arithmetic costs, direct decimal inputs and application guide
+
+All **517 compiler and command tests** in the targeted run passed in
+11.25 s. Binary conversion now uses the range of reachable exponents.
+An integer from −1,000 to 1,000 fits a 64-bit binary64 plan, and the
+square root of an integer from zero through 1,000 fits a 128-bit plan.
+Tests cover signed coefficients, both formats and all five modes near
+binade, subnormal and overflow transitions. A 5,000-digit decimal input
+and its saved plan round-trip without changing Python's integer limit.
+A subsequent **141 tests** passed across the compiler and executable
+guide, including zero allowed lookup regions at build time.

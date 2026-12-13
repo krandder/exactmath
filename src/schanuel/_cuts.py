@@ -10,6 +10,7 @@ from ._formula import Term
 from ._runtime import CompileError
 from .parser import _COMPARE, as_real
 from .real import Real, pi
+from .rounding import BINARY32, BINARY64
 
 
 class NeedsCover(Exception):
@@ -166,6 +167,21 @@ def _monotone(circuit, term):
     return circuit.binary(term.op, other, reg) if reverse else circuit.binary(term.op, reg, other)
 
 
+def _binary_quantum(expr, denominator, kind):
+    """Choose a lattice containing every reachable IEEE rounding boundary."""
+    fmt = BINARY32 if kind == "f32" else BINARY64
+    lower = fmt.emin
+    if expr.b is None:
+        # Without an offset, a nonzero a*c is at least |c|/D in magnitude.
+        # Include the power-of-two lower bound itself on the lattice so the
+        # surrogate cannot cross into a finer binade. Zero stays on the grid.
+        ball = expr.c.enclose(64)
+        if ball.sign in (1, -1):
+            order = min(t.order() for t in (ball.lower, ball.upper))
+            lower = max(lower, min(fmt.emax, order - (denominator - 1).bit_length()))
+    return 1 << max(0, fmt.fraction + 1 - lower)
+
+
 def reduce_output(circuit, term: Term, output):
     """Compile a decision, never return a surrogate as an exact real value."""
     if term.closed or output.kind == "fraction":
@@ -181,11 +197,10 @@ def reduce_output(circuit, term: Term, output):
         root = term
         if output.kind == "fixed":
             quantum = 2 * 10**output.places
-        else:
-            # All binary32/64 values and halfway boundaries lie on this grid.
-            quantum = 1 << (150 if output.kind == "f32" else 1075)
     expr = _linear(circuit, root)
     a = circuit.facts[expr.a]
+    if output.kind in ("f32", "f64"):
+        quantum = _binary_quantum(expr, a.d, output.kind)
     denominator = 1 if expr.b is None else circuit.facts[expr.b].d
     # For a=n/d, b=m/e, the target a*c+b=k/Q means
     # c=(k*e-Q*m)*d/(Q*e*n). A zero coefficient makes c irrelevant.

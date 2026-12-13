@@ -374,3 +374,52 @@ def test_giant_fixed_results_refused_before_materialization():
     with pytest.raises(CompileError, match="max_bits"):
         em.compile("pi", places=100_000)
     assert em.compile("1e10000000000", binary="f64")() == 0x7FF0000000000000
+
+
+@pytest.mark.parametrize(
+    "text", ["0", "-0", "+.00", "00.", "-.1", "1.20", "+002.3400000", "-10.0000"]
+)
+def test_decimal_spellings_agree_with_decimal(text):
+    plan = em.compile("x", x=Input(-10, 10, places=2))
+    assert plan(text) == plan(Decimal(text)) == Fraction(Decimal(text))
+
+
+@pytest.mark.parametrize(
+    "text", ["", ".", "+.", "+-1", "-+1", "1,2", "1 2", "1.0.0", "１２", "1e0", " 1", "1\n"]
+)
+def test_invalid_decimal_spellings(text):
+    plan = em.compile("x", x=Input(-10, 10, places=2))
+    with pytest.raises(InputError):
+        plan(text)
+
+
+def test_very_wide_compiled_decimal_and_artifact():
+    import sys
+
+    cap = sys.get_int_max_str_digits()
+    huge = "9" * 5000 + ".001"
+    plan = em.compile("x", x=Input("0", huge, places=3), places=3, max_bits=20000)
+    assert plan(huge) == huge
+    assert Plan.from_json(plan.to_json())(Decimal(huge)) == huge
+    assert sys.get_int_max_str_digits() == cap
+
+
+def test_exact_compiled_zero_and_negative_underflow():
+    for binary, sign in [("f32", 1 << 31), ("f64", 1 << 63)]:
+        f = em.compile("-x/2^1100", x=Input(0, 1), binary=binary)
+        assert f("-0") == 0
+        assert f(1) == sign
+    g = em.compile("-x", x=Input(0, 1, places=3), places=2)
+    assert g("0.00") == "0.00"
+    assert g("0.001") == "-0.00"
+
+
+def test_zero_partition_budget_requires_arithmetic(monkeypatch):
+    def forbidden(*args):
+        pytest.fail("arithmetic-only compilation tried to build a table")
+
+    monkeypatch.setattr(compiler, "Cover", forbidden)
+    f = em.compile("pi*x", x=Input(0, 1000), places=2, max_cases=0)
+    assert f == Plan.from_json(f.to_json())
+    with pytest.raises(CompileError, match="max_cases"):
+        em.compile("sin(x)", x=Input(0, 1), places=3, max_cases=0)
