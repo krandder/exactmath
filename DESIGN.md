@@ -394,3 +394,55 @@ integers with positive denominator. Common factors do not affect the
 quotient or the comparison of twice the remainder with the denominator.
 Plain decimal strings are decoded by shifting their exact digits. Long
 digit strings use GMP without changing the host interpreter's safety limit.
+
+## Application compiler 0.3
+
+The next release targets one common job. A developer writes a calculation
+once, checks it on an entire class of inputs, then uses it on an invoice
+or a batch of invoices. No tracing, planning or proof search is permitted
+inside that call.
+
+* **Source graph.** Intern each operation by its opcode, exact literal and
+  ordered children. Trace Python directly into the same terms as the
+  calculator parser. Number nodes after their children for transport.
+  Validate names, literals, arity, backward edges and predicate placement
+  on import. Preserve output order and guard order. A graph can have one
+  anonymous output or a nonempty ordered set of named outputs. Decimal or
+  IEEE settings apply to numeric results. Predicates stay Boolean.
+* **Sharing.** Compile guards first and share rational registers across
+  outputs. Fold only identities valid on the proved domain. Retain checks
+  even when their values have no remaining users. Never publish a
+  coefficient representative as the value of its source term. Each
+  nonarithmetic output can have its own lookup tree. Sum all tree depths
+  and conversions with the shared straight-line cost. Sum leaf counts and
+  take the maximum integer width. A bound can overestimate the work if
+  deepest leaves cannot be reached together.
+* **Failure reports.** Give the failing operation or output, a reason and
+  a remedy. An actual failing input must be on the declared grid, pass
+  earlier requirements and fail the stated domain condition exactly.
+  Absence of a proof or exhaustion of a budget is not a counterexample.
+* **Execution.** Offer bounded batch calls. For a cap of R rows and S
+  instructions per row, charge at most R·S arithmetic instructions at
+  unchanged width. Count stored regions once. Reject surplus rows and
+  identify invalid rows without returning a partial list. Iterator work,
+  input decoding, memory allocation and wall time remain external.
+* **Checking.** Carry explicit register instructions, typed output
+  conversions and lookup trees as data. A separate standard-library
+  checker must establish well-formed use of registers, positivity of
+  denominators, guard order, admissible root operands and resource ceilings
+  without importing the compiler, interpreter or real solver. Rebuilding
+  from source and replaying mathematical evidence is still required to
+  check correspondence with the intended formula and the stored answers.
+  Keep the previous scalar artifact reader. No artifact supplies Python code.
+
+The relevant precedents are CVXPY for actionable rules, JAX for tracing
+and batching, Numba for function specialization, XLA for shared computations
+and Fiat Cryptography for checking generated arithmetic. The implementation
+will use Python integers and the existing exact solver. A separate executable
+checker is an engineering cross-check, not a proof in a theorem prover.
+
+Acceptance tests include old artifact replay, adversarial mutation with new
+checksums, exponential source expansion, shared guarded outputs, repeated
+ties and signed underflow, mixed arithmetic and lookup results, and a
+comparison against the installed 0.2.0 wheel on identical rows. Compilation,
+verification and execution are measured separately.

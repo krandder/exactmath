@@ -410,3 +410,12 @@ The project is local. No release was uploaded. General termination remains
 conditional on complex Schanuel, and the implementation and proof checker
 share code. Finite-grid analysis is conservative. Compiled calls have a
 structural work bound, with no wall-clock or constant-time guarantee.
+
+## 0.3 design and baseline
+
+The new compiler work starts from local commit 0d49d54. An isolated
+installation of the prior wheel imported successfully with python-flint
+0.9.0 and SymPy 1.14.0. Its SHA-256 is
+`a3741937d974de3ca0d034b867181124b4f1c44b2c59a8ad89aba4a732b6428b`.
+The new graph, grouped results, checking and batch contracts are specified
+in the design. No new implementation results are claimed at this point.
