@@ -346,3 +346,11 @@ inverse quantum for that binade. A carry advances the encoding, including
 at the subnormal and overflow transitions. A distance comparison checks
 the sign of its threshold before squaring. Comparing a square root with
 a negative threshold by squaring alone would reverse some answers.
+
+The coefficient rule also collects multiple occurrences of the same
+interned real node across sums and differences. It preserves every
+division check and skips absent offsets. Distinct coefficients and products
+of two dependent factors require another proof strategy. For arctangent
+comparisons, check the open range (−π/2, π/2) before taking a tangent.
+An endpoint or exterior threshold gives a constant ordering only after
+proving that the argument is defined.

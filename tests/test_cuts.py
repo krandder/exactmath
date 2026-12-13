@@ -157,3 +157,66 @@ def test_two_variable_comparisons(expr):
 def test_rational_surrogate_never_leaks_to_exact_numeric_api():
     with pytest.raises(CompileError, match="places"):
         em.compile("pi*x", x=Input(1, 10))
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "pi*x + pi*y",
+        "pi*x - y*pi",
+        "(x*pi+1)-(y*pi+3)",
+        "3 - (x*pi-y*pi)",
+        "2*(pi*x - 1/3) + (pi*y)/4",
+        "-(pi*x) + y*pi",
+        "pi*x - pi*x",
+        "pi*(x+y)",
+    ],
+)
+def test_repeated_coefficients(expr):
+    grid = Input(-(10**8), 10**8, places=2)
+    f = em.compile(expr, x=grid, y=grid, places=4, max_cases=1)
+    assert f.bounds.strategy == "arithmetic"
+    assert f == Plan.from_json(f.to_json())
+    for x, y in product([-1, 0, 3, Fraction(99, 100)], repeat=2):
+        assert f(x, y) == em.parse(expr, x=x, y=y).to_fixed(4)
+
+
+def test_no_surrogate_for_unrelated_coefficients_or_nonlinear_terms():
+    for expr in ["pi*x + sqrt(2)*y", "pi*x * (pi*y)", "x/(pi*y)"]:
+        with pytest.raises(CompileError, match="max_cases"):
+            em.compile(expr, x=Input(1, 10**6), y=Input(1, 10**6), places=2, max_cases=1)
+    with pytest.raises(CompileError, match="zero"):
+        em.compile("pi*x/x - pi", x=Input(0, 1), places=2)
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "exp(x)>sqrt(2)",
+        "exp(x)<exp(pi)",
+        "atan(x) > 1",
+        "atan(x) < pi/2",
+        "atan(x) >= pi/2",
+        "-pi/2 < atan(x)",
+        "atan(x) != -pi/2",
+        "atan(x) = pi/4",
+        "atan(x) > atan(2)",
+        "atan(x) <= -2",
+        "sqrt(x) < pi",
+        "hypot(x,1) > pi",
+        "-pi > sqrt(x)",
+        "pi <= sqrt(x)",
+    ],
+)
+def test_monotone_constants_and_open_limits(expr):
+    plan = em.compile(expr, x=Input(0, 10**8, places=2), max_cases=1)
+    assert plan.bounds.strategy == "arithmetic"
+    assert plan == Plan.from_json(plan.to_json())
+    for x in [0, Fraction(1, 2), 1, 2, 3, 4, 9, 10]:
+        assert plan(x) is em.calc(expr, x=x)
+
+
+def test_small_plan_for_pi_times_square():
+    area = em.compile("pi*r^2", r=Input(0, 10**10, places=2), places=2, max_steps=5)
+    assert area.bounds.max_steps == 5
+    assert area(7) == "153.94"

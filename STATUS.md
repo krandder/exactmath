@@ -302,3 +302,12 @@ precisions. The compiler now handles intermediate round, floor and ceil,
 binary square root and hypot, and comparisons of distances in bounded
 integer arithmetic. A bill with two items of 1.005 totals 2.00 when each
 line rounds to cents first and 2.01 when only the sum rounds.
+
+## Shared coefficients and monotone decisions
+
+The **385 compiler tests** passed in 14.40 s. A plan for πr² over cent
+increments through 10¹⁰ now takes five instructions, with no table.
+Multiple copies of a real coefficient can share the same rational cut.
+Tests include unrelated coefficients, nonlinear products and invalid
+divisions. Arctangent thresholds include both excluded endpoints.
+Interval partitioning remains tested on atan(x) + 1 > 2.

@@ -9,7 +9,7 @@ from fractions import Fraction
 from ._formula import Term
 from ._runtime import CompileError
 from .parser import _COMPARE, as_real
-from .real import Real
+from .real import Real, pi
 
 
 class NeedsCover(Exception):
@@ -44,75 +44,123 @@ class Linear:
     """The value of registers a and b combined as a*c + b."""
 
     a: int
-    b: int
+    b: int | None  # None represents an absent additive term.
     c: Real
 
 
+def _combine(circuit, op, left, right):
+    if right is None:
+        return left
+    if left is None:
+        return circuit.negate(right) if op == "-" else right
+    return circuit.binary(op, left, right)
+
+
 def _linear(circuit, term: Term) -> Linear:
-    """Called only when exact rational lowering failed."""
+    """Distribute rational factors and collect uses of the same real coefficient."""
     op, args = term.op, term.args
     if term.closed:
-        return Linear(
-            circuit.constant(Fraction(1)), circuit.constant(Fraction(0)), as_real(term.evaluate({}))
-        )
+        return Linear(circuit.constant(Fraction(1)), None, as_real(term.evaluate({})))
     if op == "neg":
         x = _linear(circuit, args[0])
-        return Linear(circuit.negate(x.a), circuit.negate(x.b), x.c)
+        return Linear(circuit.negate(x.a), _combine(circuit, "-", None, x.b), x.c)
     if op not in ("+", "-", "*", "/"):
         raise NeedsCover
     try:
         number = circuit.lower(args[0])
     except NeedsCover:
-        number = circuit.lower(args[1])
+        try:
+            number = circuit.lower(args[1])
+        except NeedsCover:
+            if op not in ("+", "-"):
+                raise
+            x, y = (_linear(circuit, arg) for arg in args)
+            if x.c._node is not y.c._node:
+                raise NeedsCover from None
+            return Linear(circuit.binary(op, x.a, y.a), _combine(circuit, op, x.b, y.b), x.c)
+        if op == "*" and args[0].closed:
+            return Linear(number, None, as_real(args[0].evaluate({})))
         x = _linear(circuit, args[0])
         if op in ("+", "-"):
-            return Linear(x.a, circuit.binary(op, x.b, number), x.c)
+            return Linear(x.a, _combine(circuit, op, x.b, number), x.c)
+        # Lowering the multiplier always checks the divisor, even if a is zero.
         return Linear(
             circuit.binary(op, x.a, number, args[1]),
-            circuit.binary(op, x.b, number, args[1]),
+            None if x.b is None else circuit.binary(op, x.b, number, args[1]),
             x.c,
         )
     if op == "/":
         if not args[1].closed:
             raise NeedsCover
-        return Linear(number, circuit.constant(Fraction(0)), 1 / as_real(args[1].evaluate({})))
+        return Linear(number, None, 1 / as_real(args[1].evaluate({})))
+    if op == "*" and args[1].closed:
+        return Linear(number, None, as_real(args[1].evaluate({})))
     x = _linear(circuit, args[1])
-    if op == "+":
-        return Linear(x.a, circuit.binary("+", number, x.b), x.c)
-    if op == "-":
-        return Linear(circuit.negate(x.a), circuit.binary("-", number, x.b), x.c)
-    return Linear(circuit.binary("*", number, x.a), circuit.binary("*", number, x.b), x.c)
+    if op in ("+", "-"):
+        a = circuit.negate(x.a) if op == "-" else x.a
+        return Linear(a, _combine(circuit, op, number, x.b), x.c)
+    return Linear(
+        circuit.binary("*", number, x.a),
+        None if x.b is None else circuit.binary("*", number, x.b),
+        x.c,
+    )
 
 
 def _monotone(circuit, term):
-    """Reduce comparisons between exp/log of rationals and constants to a cut."""
+    """Reduce comparisons to an exact rational threshold or a squared distance."""
     left, right = term.args
     if left.op in ("sqrt", "hypot") or right.op in ("sqrt", "hypot"):
-        return circuit.radical_comparison(term)
+        try:
+            return circuit.radical_comparison(term)
+        except NeedsCover:
+            pass
     if (
         left.op == right.op
-        and left.op in ("exp", "log", "ln")
+        and left.op in ("exp", "log", "ln", "atan")
         and len(left.args) == len(right.args) == 1
     ):
-        a, b = circuit.lower(left.args[0]), circuit.lower(right.args[0])
-        if left.op in ("log", "ln"):
-            circuit.positive(a, left.args[0])
-            circuit.positive(b, right.args[0])
-        return circuit.binary(term.op, a, b)
+        try:
+            a, b = circuit.lower(left.args[0]), circuit.lower(right.args[0])
+        except NeedsCover:
+            pass
+        else:
+            if left.op in ("log", "ln"):
+                circuit.positive(a, left.args[0])
+                circuit.positive(b, right.args[0])
+            return circuit.binary(term.op, a, b)
     reverse = left.closed
     if reverse:
         left, right = right, left
-    if not right.closed or left.op not in ("exp", "log", "ln") or len(left.args) != 1:
+    if not right.closed:
         raise NeedsCover
-    reg = circuit.lower(left.args[0])
-    y = as_real(right.evaluate({}))
-    if left.op == "exp":
-        if y.sign() <= 0:
-            return circuit.constant(Fraction(_COMPARE[term.op](-1 if reverse else 1, 0)))
-        threshold = y.log()
+
+    def constant_order(order):
+        return circuit.constant(Fraction(_COMPARE[term.op](-order if reverse else order, 0)))
+
+    if left.op in ("sqrt", "hypot"):
+        reg = circuit.radicand(left)
+        y = as_real(right.evaluate({}))
+        if y.sign() < 0:
+            return constant_order(1)
+        threshold = y**2
+    elif left.op in ("exp", "log", "ln", "atan") and len(left.args) == 1:
+        reg = circuit.lower(left.args[0])
+        y = as_real(right.evaluate({}))
+        if left.op == "exp":
+            if y.sign() <= 0:
+                return constant_order(1)
+            threshold = y.log()
+        elif left.op == "atan":
+            if y >= pi / 2:
+                return constant_order(-1)
+            if y <= -pi / 2:
+                return constant_order(1)
+            threshold = y.tan()
+        else:
+            circuit.positive(reg, left.args[0])
+            threshold = y.exp()
     else:
-        circuit.positive(reg, left.args[0])
-        threshold = y.exp()
+        raise NeedsCover
     cut = representative(threshold, circuit.facts[reg].d, circuit.max_bits)
     other = circuit.constant(cut)
     return circuit.binary(term.op, other, reg) if reverse else circuit.binary(term.op, reg, other)
@@ -137,13 +185,14 @@ def reduce_output(circuit, term: Term, output):
             # All binary32/64 values and halfway boundaries lie on this grid.
             quantum = 1 << (150 if output.kind == "f32" else 1075)
     expr = _linear(circuit, root)
-    a, b = circuit.facts[expr.a], circuit.facts[expr.b]
+    a = circuit.facts[expr.a]
+    denominator = 1 if expr.b is None else circuit.facts[expr.b].d
     # For a=n/d, b=m/e, the target a*c+b=k/Q means
     # c=(k*e-Q*m)*d/(Q*e*n). A zero coefficient makes c irrelevant.
-    limit = max(1, quantum * b.d * a.n)
+    limit = max(1, quantum * denominator * a.n)
     cut = representative(expr.c, limit, circuit.max_bits)
     result = circuit.binary("*", expr.a, circuit.constant(cut))
-    result = circuit.binary("+", result, expr.b)
+    result = _combine(circuit, "+", result, expr.b)
     if output.kind == "boolean":
         result = circuit.binary(term.op, result, circuit.constant(Fraction(0)))
     return result
