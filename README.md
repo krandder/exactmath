@@ -1,4 +1,4 @@
-# Schanuel
+# ExactMath for Python
 
 A calculator and Python library that keep the full value of a calculation
 until you choose how to display it. Decimal input is exact. You can ask for
@@ -12,6 +12,10 @@ numbers that look identical on screen.
 1/3 > 0.33333333333333333333  Yes
 ```
 
+The Python import and terminal command are both `exactmath`. The original
+`schanuel` imports and command still work. This project is separate from
+the JavaScript package `exact-math`.
+
 ## Start here
 
 From this checkout, use Python 3.11 or newer and a platform with a
@@ -21,7 +25,7 @@ From this checkout, use Python 3.11 or newer and a platform with a
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install .
-schanuel --web
+exactmath --web
 ```
 
 Open the local address printed in the terminal on the same computer.
@@ -37,17 +41,17 @@ activate the environment with `.venv\Scripts\Activate.ps1` in PowerShell.
 
 ### Prefer a terminal?
 
-Run `schanuel` to start a prompt. Type `help`, `places 2`, `auto` or `quit`.
+Run `exactmath` to start a prompt. Type `help`, `places 2`, `auto` or `quit`.
 Use `ans` in the next line to reuse the last exact number. You can also
 pass a quoted expression or pipe one calculation per line.
 
 ```sh
-schanuel '19.99 × (1 + 7.5%)' --places 2
-schanuel 'sin(30°) = 1/2'
-schanuel 'pi' --places 100
-schanuel 'exp(pi*sqrt(163))' --compare 262537412640768744
-schanuel 'pi' --f32
-schanuel --demo
+exactmath '19.99 × (1 + 7.5%)' --places 2
+exactmath 'sin(30°) = 1/2'
+exactmath 'pi' --places 100
+exactmath 'exp(pi*sqrt(163))' --compare 262537412640768744
+exactmath 'pi' --f32
+exactmath --demo
 ```
 
 | To write | Type |
@@ -71,7 +75,7 @@ nearest with ties to even unless you choose another mode.
 a formula. Strings supplied as values must be numeric literals.
 
 ```python
-from schanuel import calc
+from exactmath import calc
 
 assert calc("0.1 + 0.2") == "0.3"
 assert calc("sin(30°) = 1/2") is True
@@ -83,7 +87,7 @@ reading. Reusing the exact number avoids accumulating rounding error.
 
 ```python
 from decimal import Decimal
-from schanuel import Real, parse, pi, sqrt
+from exactmath import Real, parse, pi, sqrt
 
 third = parse("1 / 3")
 assert f"{third:.2f}" == "0.33"
@@ -105,7 +109,7 @@ supports certified enclosures, exact order, fixed places, significant
 digits and direct conversion to IEEE binary formats.
 
 ```python
-from schanuel import Ordering, Rounding, log, pi
+from exactmath import Ordering, Rounding, log, pi
 
 assert pi.cmp(3) is Ordering.Greater
 assert pi.to_fixed(16, radix=16) == "3.243f6a8885a308d3"
@@ -149,7 +153,7 @@ sequence of floating-point operations or IEEE status flags.
 ### Polynomial roots and complex numbers
 
 ```python
-from schanuel import Complex, exp, i, log, pi, real_roots
+from exactmath import Complex, exp, i, log, pi, real_roots
 
 ((r, multiplicity),) = real_roots([-pi, -1, 0, 0, 0, 1])
 assert multiplicity == 1 and r**5 == r + pi
@@ -169,7 +173,7 @@ explicitly to leave the real domain.
 ### Save and check evidence
 
 ```python
-from schanuel import Decision, log
+from exactmath import Decision, log
 
 x = log(2) + log(3) - log(6)
 evidence = x.decide().to_json()
@@ -177,8 +181,8 @@ assert Decision.from_json(x, evidence).sign == 0
 ```
 
 ```sh
-schanuel 'log(2)+log(3) = log(6)' --certificate > proof.json
-schanuel 'log(2)+log(3) = log(6)' --verify proof.json
+exactmath 'log(2)+log(3) = log(6)' --certificate > proof.json
+exactmath 'log(2)+log(3) = log(6)' --verify proof.json
 ```
 
 The checker recomputes the interval and checks every supplied polynomial
@@ -230,7 +234,7 @@ python benchmarks/bench.py --repeats 9
 ```
 
 For optional browser checks, install `.[browser]` and run
-`python -m playwright install chromium`. Start `schanuel --web`, then pass
+`python -m playwright install chromium`. Start `exactmath --web`, then pass
 its printed URL to `python tests/browser_smoke.py URL`.
 
 [DESIGN.md](DESIGN.md) gives the tower construction, termination argument

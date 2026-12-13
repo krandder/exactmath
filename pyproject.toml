@@ -3,14 +3,15 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "schanuel-math"
-version = "0.1.0"
+name = "exactmath"
+version = "0.2.0"
 description = "Certified elementary reals with exact comparison and rounding"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["python-flint>=0.9,<0.10", "sympy>=1.14,<1.15"]
 
 [project.scripts]
+exactmath = "schanuel.cli:exactmath_main"
 schanuel = "schanuel.cli:main"
 
 [tool.setuptools.package-data]

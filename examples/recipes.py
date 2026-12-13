@@ -3,7 +3,7 @@
 from decimal import Decimal
 from fractions import Fraction
 
-from schanuel import Decision, Ordering, Real, Rounding, calc, log, parse, pi, real_roots, sqrt
+from exactmath import Decision, Ordering, Real, Rounding, calc, log, parse, pi, real_roots, sqrt
 
 
 def everyday():

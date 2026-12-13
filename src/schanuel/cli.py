@@ -16,9 +16,9 @@ from .printing import shortest
 from .rounding import BINARY32, BINARY64, Rounding
 
 
-def _arguments() -> argparse.ArgumentParser:
+def _arguments(prog) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="schanuel",
+        prog=prog,
         description="Calculate with exact decimals. Run without an expression for a calculator prompt.",
         epilog="Try '15% of 80', 'sqrt(2)' or '0.1 + 0.2 = 0.3'. Use ° for degrees.",
         allow_abbrev=False,
@@ -203,7 +203,7 @@ def _error(args, exc: Exception) -> int:
     if args.json:
         print(json.dumps({"expression": args.expression, "error": message}))
     else:
-        print(f"schanuel: {message}", file=sys.stderr)
+        print(f"{args.prog}: {message}", file=sys.stderr)
     return 2
 
 
@@ -255,8 +255,13 @@ def _session(args) -> int:
     return 0 if interactive else status
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = _arguments()
+def exactmath_main(argv: list[str] | None = None) -> int:
+    return main(argv, prog="exactmath")
+
+
+def main(argv: list[str] | None = None, *, prog: str = "schanuel") -> int:
+    parser = _arguments(prog)
+    parser.set_defaults(prog=prog)
     # A quoted negative expression such as '-pi/2' is arithmetic. Prefix
     # whitespace so argparse does not mistake it for a group of short flags.
     raw = sys.argv[1:] if argv is None else argv

@@ -229,3 +229,12 @@ environment. The installed graphical calculator passed the same four
 Chromium viewports, including keyboard, simulated touch and clipboard use.
 The environment used Linux. macOS, Windows and physical touch hardware
 were not tested. The library has no external deployment or package release.
+
+## ExactMath for Python • compatibility
+
+The local distribution is now `exactmath` 0.2.0. Both Python import names
+share the same types, functions and native context. Both module entry points
+and terminal commands remain available. The brand, command and HTTP tests
+passed **97 tests**. The old and new commands both answered Yes to
+`1/3*3=1` in the editable installation. This project is distinct from
+JavaScript's `exact-math`. There has been no public package release.
