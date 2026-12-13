@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 
+from ._audit import ArithmeticAudit, AuditError, check_program
 from ._circuit import Circuit, NeedsCover, compact
 from ._cover import Cover
 from ._formula import Evidence, Term, decode_source, encode_source, formula
@@ -24,6 +25,7 @@ from ._runtime import (
     Step,
     _fixed,
     execute,
+    program_record,
 )
 from .certificate import _object
 from .real import _sign_recorder
@@ -147,8 +149,7 @@ class Plan:
             f"per call. No runtime proof search.{evidence}"
         )
 
-    def to_json(self) -> str:
-        """Export data and evidence. The file contains no executable code."""
+    def _record(self, *, include_proofs=True):
         places, binary, mode = self._settings
         record = {
             "format": _LEGACY if self._legacy else _FORMAT,
@@ -161,12 +162,32 @@ class Plan:
             "mode": mode.value,
             "limits": self._limits,
             "bounds": asdict(self.bounds),
-            "proofs": [json.loads(p) for p in self._proofs],
+            "proofs": [json.loads(p) for p in self._proofs] if include_proofs else [],
         }
         if self._legacy:
             record.update(expression=self.expression, require=self.require)
         else:
             record["source"] = json.loads(self._source)
+            record["require"] = self.require
+            record["program"] = program_record(self._steps, self._results)
+        return record
+
+    def audit(self) -> ArithmeticAudit:
+        """Recheck generated arithmetic independently of source analysis and proof replay."""
+        record = self._record(include_proofs=False)
+        if self._legacy:
+            record["source"] = json.loads(self._source)
+            record["program"] = program_record(self._steps, self._results)
+        try:
+            return check_program(record)
+        except AuditError as exc:
+            raise CompileError(
+                f"Generated arithmetic failed verification. {exc}", code="audit"
+            ) from exc
+
+    def to_json(self) -> str:
+        """Export data and evidence. The file contains no executable code."""
+        record = self._record()
         return _json({**record, "sha256": _digest(record)})
 
     @classmethod
@@ -414,7 +435,7 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
         "arithmetic" if not cases else "partition" if all(r.tree for r in results) else "mixed"
     )
     bounds = Bounds(strategy, count, width, cases, len(evidence.proofs))
-    return Plan(
+    plan = Plan(
         expression,
         tuple(inputs.items()),
         checks,
@@ -427,6 +448,8 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
         limits,
         legacy,
     )
+    plan.audit()
+    return plan
 
 
 def compile(

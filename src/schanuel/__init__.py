@@ -1,5 +1,6 @@
 """Certified arithmetic for closed elementary expressions."""
 
+from ._audit import ArithmeticAudit, AuditError, audit_budget
 from .algebraic import Algebraic, RootBox, resultant, square_free, subresultants
 from .ball import Ball, Dyadic, Indeterminate
 from .calculator import calc
@@ -47,6 +48,8 @@ from .tracing import function
 __all__ = [
     "Algebraic",
     "Analysis",
+    "ArithmeticAudit",
+    "AuditError",
     "Ball",
     "BatchPlan",
     "Bounds",
@@ -68,6 +71,7 @@ __all__ = [
     "analyze",
     "asin",
     "atan",
+    "audit_budget",
     "calc",
     "cmp",
     "compile",

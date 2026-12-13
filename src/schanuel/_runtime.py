@@ -368,3 +368,35 @@ class Result:
         if tree.value is None:
             raise ArithmeticError("An excluded region passed its input checks.")
         return tree.value
+
+
+def _tree_record(node):
+    if node is None:
+        return None
+    if isinstance(node, Split):
+        return [node.axis, hex(node.cut), _tree_record(node.left), _tree_record(node.right)]
+    value = node.value
+    if type(value) is int:
+        value = hex(value)
+    elif isinstance(value, Fraction):
+        value = [hex(value.numerator), hex(value.denominator)]
+    return [value]
+
+
+def program_record(steps, results):
+    """Serialize register operands in hex, independent of Python's decimal size cap."""
+    return {
+        "steps": [[s.op, hex(s.a), hex(s.b), s.message] for s in steps],
+        "outputs": [
+            [
+                r.name,
+                r.output.kind,
+                r.output.places,
+                r.output.mode.value,
+                r.output.square_root,
+                r.index,
+                _tree_record(r.tree),
+            ]
+            for r in results
+        ],
+    }

@@ -468,3 +468,30 @@ A prepared batch checks its resource contract once. Iteration stops on
 the first failure. Detecting excess rows in a stream consumes at most
 one row beyond the cap and does no arithmetic on it. No partial result
 escapes. Side effects of producing a row are outside this guarantee.
+
+### Two complementary checks
+
+A v2 artifact carries explicit integer instructions and typed result
+conversions. Operands use canonical hexadecimal strings so a 5,000-digit
+constant remains portable under Python's decimal digit limit. A tree is
+either a singleton list containing an answer or an axis, cut and two
+subtrees. A null leaf represents exclusion by the input checks.
+
+The standalone checker imports only the standard library. It parses input
+ticks separately, reads registers in order, derives its own interval and
+unreduced integer bounds, checks common denominators, and learns restrictions
+only after the corresponding guards. It uses Fraction rounding for
+intermediate ties. For every tree it verifies the tick splits recursively,
+checks output encodings and sums worst-case costs. The compiler must pass
+this check before returning a plan. A conservative declared ceiling can
+exceed the cost of the live instructions after unused work is removed.
+
+This establishes structural safety of the supplied arithmetic under its
+actual guard instructions. It cannot tell whether a guard implements the
+intended formula, a stored answer is true, or a coefficient represents the
+right cut. Plan.from_json reconstructs all of these from the supplied
+source and replays the recorded decisions. It compares the entire
+canonical record, including the regenerated program and output settings.
+A caller must still choose the right source and trust the implementations
+and the origin of the artifact. Neither check is a formal proof of the
+Python or native library code.

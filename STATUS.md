@@ -444,3 +444,15 @@ strict guards on integer grids, verify row numbers and stream consumption,
 and share a batch plan across threads. The checkout now fits 50-bit
 intermediates at its largest accepted inputs. The structural batch ceiling
 is the row cap times the scalar ceiling, with shared proofs counted once.
+
+## Independent arithmetic check
+
+The **610** compiler and guide tests passed with checking enabled. The
+additional **49** checker tests passed, including a standalone run using
+Python with `-I -S`, changed instruction order, incorrect scales, unsafe
+divisions, new checksums, narrowed budgets and invalid trees. A same-size
+false lookup answer passed the structural check and failed full replay as
+intended. The fresh stress run with seed 271828 replayed 1,008 plans and
+passed 100,000 rational comparisons and 40,000 directed MPFR encodings.
+The standalone checker has no project or third-party imports. It cannot
+establish correspondence between source and instructions or stored answers.
