@@ -495,3 +495,19 @@ canonical record, including the regenerated program and output settings.
 A caller must still choose the right source and trust the implementations
 and the origin of the artifact. Neither check is a formal proof of the
 Python or native library code.
+
+### Executing a verified program
+
+The specializer builds one straight-line Python function from checked
+register numbers and a fixed table of operator templates. It puts large
+integer constants, labels, output names and conversion functions in a
+private namespace as data. Only the code object for the constructed
+function is used. No module body or user-supplied text is executed at
+load time. The interpreter remains the reference for compiler probes,
+singleton checks and differential tests. This removes opcode dispatch
+from the request path. It uses arbitrary-precision Python integers and
+the same final exact rounding functions as the interpreter.
+
+This is a trusted code generator. The separate checker establishes
+properties of its input instructions. Equivalence between generated code
+and the interpreter is tested, without a formal derivation.

@@ -133,3 +133,96 @@ def test_check_partition_budget_and_tampering(capsys, monkeypatch):
     monkeypatch.setattr(sys, "stdin", io.StringIO(p.to_json().replace("atan", "exp")))
     assert main(["check", "-"]) == 2
     assert "checksum" in capsys.readouterr().err
+
+
+def test_grouped_batch_check_and_run(tmp_path, capsys, monkeypatch):
+    assert (
+        main(
+            [
+                "compile",
+                "--output",
+                "share=bill/people",
+                "--output",
+                "low=bill/people<=5",
+                "--input",
+                "bill",
+                "0",
+                "100",
+                "2",
+                "--input",
+                "people",
+                "0",
+                "10",
+                "0",
+                "--require",
+                "people>0",
+                "--places",
+                "2",
+            ]
+        )
+        == 0
+    )
+    path = tmp_path / "group.json"
+    path.write_text(capsys.readouterr().out)
+    assert main(["check", str(path), "--details", "--max-rows", "20", "--max-steps", "200"]) == 0
+    report = capsys.readouterr().out
+    assert "guard people>0" in report and "200 plan steps for 20 rows" in report
+    assert "share in 2 decimal places" in report and "low in boolean" in report
+    assert main(["check", str(path), "--max-rows", "20", "--max-steps", "199"]) == 2
+    assert "max_steps=199" in capsys.readouterr().err
+    assert main(["run", str(path), "bill=10", "people=3"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"share": "3.33", "low": True}
+    rows = tmp_path / "rows.json"
+    rows.write_text('[[10,3],{"bill":20.01,"people":2}]')
+    assert main(["run", str(path), "--batch", str(rows), "--timeout", "30"]) == 0
+    assert json.loads(capsys.readouterr().out) == [
+        {"share": "3.33", "low": True},
+        {"share": "10.00", "low": False},
+    ]
+    for text, flags, error in [
+        ("[[10,3],[1,0]]", [], "Row 2"),
+        ("[[10,3],[1,1]]", ["--max-rows", "1"], "At most 1"),
+        ("[[10,3],[1,1]]", ["--max-steps", "19"], "max_steps=19"),
+        ("[[1,1]]", ["bill=1"], "either"),
+        ('{"bill":10}', [], "array"),
+        ('[{"bill":2,"bill":4,"people":3}]', [], ""),
+    ]:
+        monkeypatch.setattr(sys, "stdin", io.StringIO(text))
+        assert main(["run", str(path), "--batch", "-", *flags]) == 2
+        result = capsys.readouterr()
+        assert not result.out and error in result.err
+    assert main(["run", str(path), "--max-rows", "3"]) == 2
+    assert "--batch" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["compile"],
+        ["compile", "x", "--output", "x=1"],
+        ["compile", "--output", "a=1", "--output", "a=2"],
+        ["compile", "--output", "a"],
+        ["run", "-", "--batch", "-"],
+    ],
+)
+def test_bad_group_options(capsys, args):
+    assert main(args) == 2
+    result = capsys.readouterr()
+    assert not result.out and result.err
+
+
+@pytest.mark.parametrize(
+    "options,expected",
+    [
+        ([], ["1/3", "2/3"]),
+        (["--binary", "f32"], ["0x3eaaaaab", "0x3f2aaaab"]),
+        (["--places", "2"], ["0.33", "0.67"]),
+    ],
+)
+def test_batch_format_keeps_exact_values_as_text(options, expected, tmp_path, monkeypatch, capsys):
+    assert main(["compile", "x/3", "--input", "x", "0", "3", "0", *options]) == 0
+    path = tmp_path / "p.json"
+    path.write_text(capsys.readouterr().out)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("[1,2]"))
+    assert main(["run", str(path), "--batch", "-"]) == 0
+    assert json.loads(capsys.readouterr().out) == expected

@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 
@@ -24,9 +24,9 @@ from ._runtime import (
     Result,
     Step,
     _fixed,
-    execute,
     program_record,
 )
+from ._specialize import specialize
 from .certificate import _object
 from .real import _sign_recorder
 from .rounding import Rounding
@@ -78,6 +78,11 @@ class Plan:
     _proofs: tuple[str, ...] = field(repr=False)
     _limits: tuple[int, int, int] = field(repr=False)
     _legacy: bool = field(repr=False, default=False)
+    _evaluate: Callable = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self):
+        self.audit()
+        object.__setattr__(self, "_evaluate", specialize(self._steps, self._results))
 
     @property
     def output_names(self) -> tuple[str, ...]:
@@ -101,10 +106,7 @@ class Plan:
             else:
                 raise InputError(f"Supply {name} exactly once.")
             ticks.append(spec.read(name, value))
-        registers = execute(self._steps, ticks)
-        if self._results[0].name is None:
-            return self._results[0].get(registers, ticks)
-        return {r.name: r.get(registers, ticks) for r in self._results}
+        return self._evaluate(ticks)
 
     def for_batch(
         self, max_rows: int, *, max_steps=None, max_bits=None, max_cases=None
@@ -132,7 +134,8 @@ class Plan:
         """Reject a verified plan that exceeds a caller's own deployment limits."""
         _budget(self.bounds, max_steps, max_bits, max_cases)
 
-    def explain(self) -> str:
+    def explain(self, *, details=False) -> str:
+        """Describe the bound and optionally show the checked instructions."""
         b = self.bounds
         path = {
             "arithmetic": "Straight-line integer arithmetic.",
@@ -144,10 +147,21 @@ class Plan:
             evidence = f" Saved {b.proofs} sign proof{'s' if b.proofs != 1 else ''}."
         if self.output_names:
             path += f" Shared inputs for {', '.join(self.output_names)}."
-        return (
+        summary = (
             f"{path} At most {b.max_steps} plan steps and {b.max_bits}-bit integers "
             f"per call. No runtime proof search.{evidence}"
         )
+        if not details:
+            return summary
+        lines = [summary, "Checked instructions and temporary integer widths"]
+        for i, row in enumerate(self.audit().instructions):
+            label = row.operation
+            if label == "input":
+                label += " " + self.inputs[i][0]
+            elif label == "guard":
+                label += " " + self._steps[i].message
+            lines.append(f"  {i + 1:>3}  {label:<18}  {row.bits:>5} bits   {row.sign}")
+        return "\n".join(lines)
 
     def _record(self, *, include_proofs=True):
         places, binary, mode = self._settings
@@ -448,7 +462,6 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
         limits,
         legacy,
     )
-    plan.audit()
     return plan
 
 

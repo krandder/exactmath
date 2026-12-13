@@ -145,6 +145,7 @@ class Input:
     places: int
     scale: int = field(repr=False)
     _chars: int = field(repr=False)
+    _width: int = field(repr=False)
 
     def __init__(self, minimum, maximum, *, places: int = 0):
         if type(places) is not int or not 0 <= places <= 100_000:
@@ -164,6 +165,7 @@ class Input:
         object.__setattr__(self, "scale", scale)
         width = max(len(_fixed(lo, places)), len(_fixed(hi, places)))
         object.__setattr__(self, "_chars", max(64, width + 8))
+        object.__setattr__(self, "_width", max(abs(lo), abs(hi)).bit_length())
 
     @property
     def minimum(self) -> Fraction:
@@ -179,7 +181,7 @@ class Input:
 
     def read(self, name: str, value) -> int:
         # Reject oversized encodings and extreme exponents before expansion.
-        width = max(abs(self.lower), abs(self.upper)).bit_length()
+        width = self._width
         try:
             if type(value) is str and len(value) > self._chars:
                 raise ValueError

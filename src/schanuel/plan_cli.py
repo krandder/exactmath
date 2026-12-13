@@ -7,11 +7,13 @@ import json
 import math
 import subprocess
 import sys
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 
 from flint import fmpz
 
+from .certificate import _object
 from .compiler import CompileError, Input, Plan, compile
 from .rounding import Rounding
 
@@ -20,7 +22,7 @@ def _parser(prog, command):
     descriptions = {
         "compile": "Check a formula for every allowed input and write its JSON plan to stdout.",
         "check": "Rebuild a saved plan, verify its evidence and check your deployment budget.",
-        "run": "Verify a saved plan and calculate one result using exact decimal inputs.",
+        "run": "Verify a saved plan and calculate one row or a JSON array of rows.",
     }
     examples = {
         "compile": f"{prog} compile 'price * 1.075' --input price 0 1000 2 --places 2 > price.json",
@@ -34,7 +36,14 @@ def _parser(prog, command):
         allow_abbrev=False,
     )
     if command == "compile":
-        parser.add_argument("expression", help="formula in the calculator language")
+        parser.add_argument("expression", nargs="?", help="formula in the calculator language")
+        parser.add_argument(
+            "--output",
+            action="append",
+            default=[],
+            metavar="NAME=FORMULA",
+            help="name an output, repeat to share work across results",
+        )
         parser.add_argument(
             "--input",
             dest="inputs",
@@ -53,15 +62,26 @@ def _parser(prog, command):
         parser.add_argument("--mode", choices=[m.value for m in Rounding], default="nearest-even")
     else:
         parser.add_argument("path", help="saved JSON plan, or - for stdin")
+        parser.add_argument(
+            "--max-rows", type=int, help="check the total budget for a batch of this many rows"
+        )
         if command == "run":
             parser.add_argument("values", nargs="*", metavar="NAME=VALUE")
-    if command != "run":
-        for key, help_text in (
-            ("max-steps", "maximum plan instructions per call"),
-            ("max-bits", "maximum integer width in bits"),
-            ("max-cases", "maximum number of regions in a partition"),
-        ):
-            parser.add_argument("--" + key, type=int, help=help_text)
+            parser.add_argument(
+                "--batch",
+                metavar="FILE",
+                help="read a JSON array of rows from FILE, or - for stdin",
+            )
+        else:
+            parser.add_argument(
+                "--details", action="store_true", help="show individual checked instructions"
+            )
+    for key, help_text in (
+        ("max-steps", "maximum plan instructions per call or batch"),
+        ("max-bits", "maximum integer width in bits"),
+        ("max-cases", "maximum number of lookup regions"),
+    ):
+        parser.add_argument("--" + key, type=int, help=help_text)
     parser.add_argument(
         "--timeout",
         type=float,
@@ -85,8 +105,20 @@ def _execute(request):
                 specs[name] = Input(lo, hi, places=int(places))
             except ValueError as exc:
                 raise CompileError(f"Invalid input range for {name}. {exc}") from exc
+        expression = request["expression"]
+        if request["output"]:
+            if expression is not None:
+                raise CompileError("Use either a single formula or named --output entries.")
+            expression = {}
+            for field in request["output"]:
+                name, sep, value = field.partition("=")
+                if not sep or not name or name in expression:
+                    raise CompileError("Supply each --output once as NAME=FORMULA.")
+                expression[name] = value
+        if expression is None:
+            raise CompileError("Supply a formula or use --output NAME=FORMULA.")
         plan = compile(
-            request["expression"],
+            expression,
             inputs=specs,
             require=request["require"],
             places=request["places"],
@@ -96,31 +128,62 @@ def _execute(request):
         )
         return plan.to_json()
     plan = Plan.from_json(request["source"])
+    cap = request["max_rows"]
     if command == "check":
-        plan.check_budget(**limits)
+        target = plan if cap is None else plan.for_batch(cap)
+        target.check_budget(**limits)
         rows = [f"Verified {plan.expression}"]
         rows.extend(f"  {name} in {spec!r}" for name, spec in plan.inputs)
         rows.extend(f"  Require {condition}" for condition in plan.require)
-        out = plan._output
-        kind = f"{out.places} decimal places" if out.kind == "fixed" else out.kind
-        if out.kind in ("fixed", "f32", "f64"):
-            kind += f" ({out.mode.value})"
-        rows.extend([f"  Output in {kind}", plan.explain()])
+        for result in plan._results:
+            out = result.output
+            kind = f"{out.places} decimal places" if out.kind == "fixed" else out.kind
+            if out.kind in ("fixed", "f32", "f64"):
+                kind += f" ({out.mode.value})"
+            rows.append(f"  {result.name or 'Output'} in {kind}")
+        rows.append(plan.explain(details=request["details"]))
+        if cap is not None:
+            rows.append(f"At most {target.bounds.max_steps} plan steps for {cap} rows.")
         return "\n".join(rows)
+    if "rows" in request:
+        if request["values"]:
+            raise CompileError("Supply either --batch or individual inputs.")
+        rows = json.loads(request["rows"], parse_float=Decimal, object_pairs_hook=_object)
+        if not isinstance(rows, list):
+            raise CompileError("Supply a JSON array of input rows.")
+        batch = plan.for_batch(len(rows) if cap is None else cap, **limits)
+        return json.dumps([_encoded(plan, row) for row in batch(rows)])
+    if cap is not None:
+        raise CompileError("Use --max-rows with --batch.")
+    plan.check_budget(**limits)
     values = {}
     for field in request["values"]:
         name, sep, value = field.partition("=")
         if not sep or not name or name in values:
             raise CompileError("Supply each input once as NAME=VALUE, e.g. price=19.99.")
         values[name] = value
-    result = plan(**values)
+    result = _encoded(plan, plan(**values))
+    if isinstance(result, dict):
+        return json.dumps(result)
     if isinstance(result, bool):
         return "Yes" if result else "No"
+    return result
+
+
+def _encoded(plan, result):
+    if isinstance(result, dict):
+        return {r.name: _value(r.output, result[r.name]) for r in plan._results}
+    return _value(plan._output, result)
+
+
+def _value(out, result):
+    if isinstance(result, bool):
+        return result
     if isinstance(result, Fraction):
         text = fmpz(result.numerator).str()
         return text if result.denominator == 1 else text + "/" + fmpz(result.denominator).str()
     if isinstance(result, int):
-        return f"0x{result:0{8 if plan._output.kind == 'f32' else 16}x}"
+        return f"0x{result:0{8 if out.kind == 'f32' else 16}x}"
     return result
 
 
@@ -163,6 +226,15 @@ def main(prog, argv):
     try:
         if command != "compile":
             path = request.pop("path")
+            batch_path = request.pop("batch", None)
+            if batch_path is not None:
+                if path == batch_path == "-":
+                    raise CompileError("Only one of plan and batch may read stdin.")
+                request["rows"] = (
+                    sys.stdin.read()
+                    if batch_path == "-"
+                    else Path(batch_path).read_text(encoding="utf-8")
+                )
             request["source"] = (
                 sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
             )

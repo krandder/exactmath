@@ -456,3 +456,14 @@ intended. The fresh stress run with seed 271828 replayed 1,008 plans and
 passed 100,000 rational comparisons and 40,000 directed MPFR encodings.
 The standalone checker has no project or third-party imports. It cannot
 establish correspondence between source and instructions or stored answers.
+
+## Specialized execution and CLI batches
+
+The focused evaluator and CLI run passed **57 tests** in 5.64 seconds,
+including 8,820 grouped row trials against the register interpreter,
+signed divisors, excluded inputs, variable and common denominators,
+every rounding mode and a 6,001-digit constant. The CLI accepts repeated
+named outputs, shows individual instruction widths, checks aggregate
+budgets and returns a complete JSON array or an error with a row number.
+Seed 314159 passed 100,000 Fraction checks and 40,000 MPFR encodings after
+switching to generated Python functions. No native compiler is required.
