@@ -9,6 +9,7 @@ from flint import fmpz
 from ._formula import Term, integer_exponent
 from ._runtime import CompileError, InputError, Leaf, Split, execute
 from .ball import Ball, Indeterminate, workprec
+from .graph import ordered
 from .parser import _COMPARE, as_real
 
 
@@ -36,8 +37,16 @@ def _truth(op, difference: Ball):
 
 
 class Cover:
-    def __init__(self, inputs, guards, steps, term, output, max_cases, max_steps, max_bits):
+    def __init__(
+        self, inputs, guards, steps, term, output, max_cases, max_steps, max_bits, *, legacy=False
+    ):
         self.inputs = inputs
+        # An unused axis cannot affect guards, domain or output. One arbitrary
+        # representative on that axis suffices in the singleton fallback.
+        dependencies = {
+            t.text for root in (term, *guards) for t in ordered(root) if t.op == "input"
+        }
+        self.axes = tuple(i for i, name in enumerate(inputs) if legacy or name in dependencies)
         self.guards = guards
         self.steps = steps
         self.term = term
@@ -70,6 +79,11 @@ class Cover:
         return Leaf(value)
 
     def interval(self, t: Term, values) -> Ball:
+        if t not in self.memo:
+            self.memo[t] = self._interval(t, values)
+        return self.memo[t]
+
+    def _interval(self, t: Term, values) -> Ball:
         if t.op == "input":
             return values[t.text]
         if t.closed:
@@ -107,6 +121,7 @@ class Cover:
         return _truth(t.op, self.interval(a, values) - self.interval(b, values))
 
     def common(self, box):
+        self.memo = {}
         values = {
             name: Ball.interval(Fraction(lo, spec.scale), Fraction(hi, spec.scale), self.bits)
             for (name, spec), (lo, hi) in zip(self.inputs.items(), box, strict=True)
@@ -173,7 +188,7 @@ class Cover:
         self.depth = max(self.depth, depth)
         if len(self.steps) + depth + 1 > self.max_steps:
             raise CompileError(f"The proof tree exceeds max_steps={self.max_steps}.")
-        axis = max(range(len(box)), key=lambda i: box[i][1] - box[i][0], default=None)
+        axis = max(self.axes, key=lambda i: box[i][1] - box[i][0], default=None)
         if axis is None or box[axis][0] == box[axis][1]:
             return self.singleton(box)
         common = self.common(box)

@@ -1,116 +1,86 @@
-"""Trace straight-line Python math once using the calculator's expression grammar."""
+"""Trace trusted straight-line Python once into typed formula nodes."""
 
 from __future__ import annotations
 
 import inspect
-import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 
 from flint import fmpz
 
+from ._formula import _LITERAL, Term, make
 from ._runtime import CompileError, Input
 from .compiler import compile
 from .graph import ordered
-from .parser import _COMPARE
 from .real import Real, e, pi
 
 
-def _checked(text):
-    # A shared Python intermediate can appear exponentially often in a tree.
-    # Fail while tracing, before constructing an unbounded formula string.
-    if len(text) > 1_000_000:
-        raise CompileError("The expanded formula is too long. Use powers or fewer repeated terms.")
-    return text
-
-
-def _constant(x: Real):
-    """Write a closed elementary DAG with explicit grouping, without display shortcuts."""
-    formulas = {}
+def _constant(x: Real) -> Term:
+    """Translate a captured elementary value without expanding shared children."""
+    terms = {}
     operators = {"add": "+", "mul": "*", "div": "/"}
     for node in ordered(x._node):
-        args = [formulas[a] for a in node.args]
+        args = tuple(terms[a] for a in node.args)
         if node.op == "q":
-            text = _text(node.data)
+            t = _term(node.data)
         elif node.op == "pi":
-            text = "pi"
+            t = make("constant", text="pi")
         elif node.op in operators:
-            text = f"({args[0]} {operators[node.op]} {args[1]})"
-        elif node.op == "neg":
-            text = f"(-{args[0]})"
-        elif node.op == "pow":
-            text = f"({args[0]}^{fmpz(node.data).str()})"
-        elif node.op == "root":
-            text = f"root({args[0]}, {fmpz(node.data).str()})"
-        elif node.op in ("exp", "log", "atan", "sin", "cos"):
-            text = f"{node.op}({args[0]})"
+            t = make(operators[node.op], args)
+        elif node.op in ("pow", "root"):
+            t = make("^" if node.op == "pow" else "root", (*args, _term(node.data)))
+        elif node.op in ("neg", "exp", "log", "atan", "sin", "cos"):
+            t = make(node.op, args)
         else:
             raise CompileError("Use an explicit alg(...) in a text formula for this constant.")
-        formulas[node] = _checked(text)
-    return formulas[x._node]
+        terms[node] = t
+    return terms[x._node]
 
 
-def _text(x):
+def _term(x) -> Term:
     if isinstance(x, Symbol):
-        if x.predicate:
+        if x.term.predicate:
             raise CompileError("A comparison must be the whole result or an input requirement.")
-        return x.text
-    if x is pi:
-        return "pi"
-    if x is e:
-        return "e"
+        return x.term
+    if x is pi or x is e:
+        return make("constant", text="pi" if x is pi else "e")
     if type(x) is int:
-        return fmpz(x).str()
-    if type(x) in (Decimal, str) and re.fullmatch(
-        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", str(x)
-    ):
-        return str(x)
+        return make("number", text=fmpz(x).str())
+    if type(x) in (Decimal, str) and _LITERAL.fullmatch(str(x)):
+        return make("number", text=str(x))
     if isinstance(x, Real):
         return _constant(x)
     if type(x) is Fraction:
-        return f"({fmpz(x.numerator).str()}/{fmpz(x.denominator).str()})"
+        return make("/", (_term(x.numerator), _term(x.denominator)))
     raise CompileError(
         'Use exact constants in a formula, e.g. "0.1", Decimal("0.1") or Fraction(1, 10).'
     )
 
 
-def _group(text):
-    """Keep simple comparisons readable in the saved contract and error messages."""
-    if re.fullmatch(r"[a-z][a-z0-9_]*|[0-9]+(?:[.][0-9]*)?", text):
-        return text
-    return f"({text})"
-
-
 def _infix(op, reverse=False):
     def apply(self, other):
-        left, right = _text(self), _text(other)
+        left, right = _term(self), _term(other)
         if reverse:
             left, right = right, left
-        if self is other and op == "*":
-            return Symbol(f"({left})^2")
-        if self is other and op == "+":
-            return Symbol(f"2*({left})")
-        # A comparison is a top-level query in the shared grammar.
-        return Symbol(f"{_group(left)} {op} {_group(right)}", op in _COMPARE)
+        if left is right and op == "*":
+            return Symbol(make("^", (left, _term(2))))
+        return Symbol(make(op, (left, right)))
 
     return apply
 
 
 def _function(name):
     def call(self, *others):
-        return Symbol(f"{name}({', '.join(map(_text, (self, *others)))})")
+        return Symbol(make(name, tuple(map(_term, (self, *others)))))
 
     return call
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Symbol:
-    text: str
-    predicate: bool = False
-
-    def __post_init__(self):
-        _checked(self.text)
+    term: Term
 
     def __bool__(self):
         raise CompileError(
@@ -122,11 +92,11 @@ class Symbol:
         raise CompileError("Use ExactMath functions such as sqrt(x) inside a compiled formula.")
 
     def __pos__(self):
-        _text(self)
+        _term(self)
         return self
 
     def __neg__(self):
-        return Symbol(f"-({_text(self)})")
+        return Symbol(make("neg", (_term(self),)))
 
     __add__ = _infix("+")
     __radd__ = _infix("+", True)
@@ -172,9 +142,9 @@ def _require(check, symbols):
     if not names.keys() <= symbols.keys():
         raise CompileError("Use the declared input names in each requirement.")
     result = check(**{name: symbols[name] for name in names})
-    if not isinstance(result, Symbol) or not result.predicate:
+    if not isinstance(result, Symbol) or not result.term.predicate:
         raise CompileError("Each requirement must return a comparison such as people > 0.")
-    return result.text
+    return result.term
 
 
 def function(**options):
@@ -216,13 +186,24 @@ def function(**options):
                 "without defaults or variable arguments."
             )
         try:
-            symbols = {name: Symbol(name) for name in params}
+            symbols = {name: Symbol(make("input", text=name)) for name in params}
             requirements = tuple(_require(c, symbols) for c in checks)
             value = fn(**symbols)
-            if not isinstance(value, Symbol) and params:
-                raise CompileError("Return a formula that uses at least one declared input.")
+
+            def result(item):
+                if isinstance(item, Symbol):
+                    return item.term
+                if params:
+                    raise CompileError("Return a formula that uses at least one declared input.")
+                return _term(item)
+
+            outputs = (
+                {name: result(item) for name, item in value.items()}
+                if isinstance(value, Mapping)
+                else result(value)
+            )
             return compile(
-                value.text if isinstance(value, Symbol) else _text(value),
+                outputs,
                 inputs={name: declared[name] for name in params},
                 require=requirements,
                 **options,

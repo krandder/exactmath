@@ -1,73 +1,128 @@
-"""Parse once, retain input dependencies and record all nonrational sign proofs."""
+"""Shared typed formula graphs and compile-time sign evidence."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from fractions import Fraction
+from threading import RLock
 from typing import ClassVar
+from weakref import WeakValueDictionary
 
 from ._runtime import CompileError
 from .decision import Decision
-from .parser import _COMPARE, _CONSTANTS, _binary, _call, _Parser, as_real
+from .graph import ordered
+from .parser import _COMPARE, _CONSTANTS, _FUNCTIONS, _binary, _call, _Parser, as_real
 from .real import Real
 
+_ARITHMETIC = ("+", "-", "*", "/", "^")
+_LITERAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
-@dataclass(frozen=True, slots=True)
+
+@dataclass(frozen=True, slots=True, weakref_slot=True, eq=False, repr=False)
 class Term:
+    """Identity is structural equality for interned terms. Hashing is constant time."""
+
     op: str
-    args: tuple[Term, ...] = ()
-    text: str = ""
+    args: tuple[Term, ...]
+    text: str
+    closed: bool
 
     @property
-    def closed(self):
-        return self.op != "input" and all(a.closed for a in self.args)
+    def predicate(self):
+        return self.op in _COMPARE
 
     def __str__(self):
-        if self.text:
-            return self.text
-        if self.op in ("+", "-", "*", "/", "^", *_COMPARE):
-            return f"({self.args[0]} {self.op} {self.args[1]})"
-        return f"{self.op}({', '.join(map(str, self.args))})"
+        # Name reused intermediates. Display size stays linear in the graph.
+        nodes = ordered(self)
+        uses = {}
+        for t in nodes:
+            for arg in t.args:
+                uses[arg] = uses.get(arg, 0) + 1
+        names, definitions = {}, []
+        for t in nodes:
+            args = [names[a] for a in t.args]
+            if t.text:
+                value = t.text
+                if t.op == "number" and value.startswith(("-", "+")):
+                    value = f"({value})"
+            elif t.op == "^" and args[1] == "2":
+                value = f"({args[0]}^2)"
+            elif t.op in _ARITHMETIC:
+                value = f"({args[0]} {t.op} {args[1]})"
+            elif t.predicate:
+                value = f"{args[0]} {t.op} {args[1]}"
+            elif t.op == "neg":
+                value = f"(-{args[0]})"
+            else:
+                value = f"{t.op}({', '.join(args)})"
+            if t.args and uses.get(t, 0) > 1:
+                name = f"@{len(definitions) + 1}"
+                definitions.append(f"{name} = {value}")
+                value = name
+            names[t] = value
+        return ", ".join([*definitions, names[self]])
 
     def evaluate(self, values):
-        if self.op == "input":
-            return Real(values[self.text])
-        if self.op == "number":
-            return Real(self.text)
-        if self.op == "constant":
-            return _CONSTANTS[self.text]
-        args = [a.evaluate(values) for a in self.args]
-        if self.op in _COMPARE:
-            return _COMPARE[self.op](as_real(args[0]), as_real(args[1]))
-        if self.op in ("+", "-", "*", "/", "^"):
-            return _binary(self.op, *args)
-        if self.op == "neg":
-            return -args[0]
-        return _call(self.op, args)
+        results = {}
+        for t in ordered(self):
+            args = [results[a] for a in t.args]
+            if t.op == "input":
+                result = Real(values[t.text])
+            elif t.op == "number":
+                result = Real(t.text)
+            elif t.op == "constant":
+                result = _CONSTANTS[t.text]
+            elif t.predicate:
+                result = _COMPARE[t.op](as_real(args[0]), as_real(args[1]))
+            elif t.op in _ARITHMETIC:
+                result = _binary(t.op, *args)
+            elif t.op == "neg":
+                result = -args[0]
+            else:
+                result = _call(t.op, args)
+            results[t] = result
+        return results[self]
+
+
+_terms: WeakValueDictionary[tuple, Term] = WeakValueDictionary()
+_lock = RLock()
+
+
+def make(op: str, args: tuple[Term, ...] = (), text: str = "") -> Term:
+    key = op, args, text
+    with _lock:
+        t = _terms.get(key)
+        if t is None:
+            if any(a.predicate for a in args):
+                raise CompileError("A comparison must be a whole result or an input requirement.")
+            t = Term(op, args, text, op != "input" and all(a.closed for a in args))
+            _terms[key] = t
+        return t
 
 
 class _FormulaParser(_Parser):
-    constants: ClassVar = {name: Term("constant", text=name) for name in _CONSTANTS}
+    constants: ClassVar = {name: make("constant", text=name) for name in _CONSTANTS}
 
     @staticmethod
     def bind(name, value):
-        return Term("input", text=name)
+        return make("input", text=name)
 
     @staticmethod
     def number(value):
-        return Term("number", text=str(value))
+        return make("number", text=str(value))
 
     @staticmethod
     def negative(value):
-        return Term("neg", (value,))
+        return make("neg", (value,))
 
     @staticmethod
     def binary(op, a, b):
-        return Term("^" if op == "**" else op, (a, b))
+        return make("^" if op == "**" else op, (a, b))
 
     @staticmethod
     def function(name, args):
-        return Term(name, tuple(args))
+        return make(name, tuple(args))
 
 
 def formula(text, inputs) -> Term:
@@ -78,7 +133,7 @@ def formula(text, inputs) -> Term:
     if parser.token in _COMPARE:
         op = parser.token
         parser.advance()
-        left = Term(op, (left, parser.expression()))
+        left = make(op, (left, parser.expression()))
     parser.finish()
     return left
 
@@ -134,3 +189,71 @@ def exact_constant(term: Term) -> Fraction | None:
     if ball.contains(proposal) and x == proposal:
         return proposal
     return None
+
+
+def encode_source(outputs, checks):
+    """Text stays verbatim. Python terms use indices into a postorder table."""
+    nodes, refs = [], {}
+
+    def reference(root):
+        if isinstance(root, str):
+            return root
+        if not isinstance(root, Term):
+            raise CompileError("Supply a formula as text.")
+        for t in ordered(root):
+            if t not in refs:
+                refs[t] = len(nodes)
+                nodes.append([t.op, t.text, [refs[a] for a in t.args]])
+        return refs[root]
+
+    return {
+        "outputs": [[name, reference(t)] for name, t in outputs],
+        "guards": [reference(t) for t in checks],
+        "nodes": nodes,
+    }
+
+
+def decode_source(source, inputs):
+    """Read a data-only graph. Never evaluate a Python expression on import."""
+    nodes = []
+    _FormulaParser("", variables=inputs)  # same name checks for both front ends
+
+    def read(index):
+        if type(index) is not int or not 0 <= index < len(nodes):
+            raise CompileError("A formula edge must refer to an earlier node.")
+        return nodes[index]
+
+    for op, text, children in source["nodes"]:
+        args = tuple(read(i) for i in children)
+        if not isinstance(op, str) or not isinstance(text, str):
+            raise CompileError("Invalid formula node.")
+        if op in ("input", "number", "constant"):
+            valid = not args and (
+                (op == "input" and text in inputs)
+                or (op == "number" and _LITERAL.fullmatch(text))
+                or (op == "constant" and text in _CONSTANTS)
+            )
+        elif op in _ARITHMETIC or op in _COMPARE:
+            valid = not text and len(args) == 2
+        elif op in _FUNCTIONS or op == "neg":
+            if op in ("min", "max", "hypot"):
+                valid = len(args) >= 1
+            elif op == "alg":
+                valid = len(args) >= 3
+            elif op in ("round", "log"):
+                valid = len(args) in (1, 2)
+            else:
+                valid = len(args) == (2 if op in ("root", "complex") else 1)
+            valid = valid and not text
+        else:
+            valid = False
+        if not valid:
+            raise CompileError(f"Invalid formula node for {op!r}.")
+        nodes.append(make(op, args, text))
+
+    def resolve(ref):
+        return ref if isinstance(ref, str) else read(ref)
+
+    outputs = tuple((name, resolve(ref)) for name, ref in source["outputs"])
+    checks = tuple(resolve(ref) for ref in source["guards"])
+    return outputs, checks

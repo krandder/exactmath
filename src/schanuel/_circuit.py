@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from ._cuts import NeedsCover, reduce_output
-from ._formula import Term, exact_constant, integer_exponent
+from ._formula import Term, exact_constant, integer_exponent, make
 from ._runtime import CompileError, Input, Output, Step, round_pair
 from .parser import _COMPARE, as_real
 from .rounding import BINARY32, BINARY64
@@ -22,7 +22,12 @@ class Facts:
 
 
 class Circuit:
-    def __init__(self, inputs: dict[str, Input], max_bits: int, max_steps: int):
+    def __init__(self, inputs: dict[str, Input], max_bits: int, max_steps: int, *, legacy=False):
+        self.legacy = legacy
+        self.cache = {}
+        self.linear = {}
+        self.defined_terms = set()
+        self.scales = []
         self.inputs = inputs
         self.max_bits = max_bits
         self.max_steps = max_steps
@@ -37,7 +42,7 @@ class Circuit:
         self.constants = {}
         for axis, (name, spec) in enumerate(inputs.items()):
             size = max(abs(spec.lower), abs(spec.upper))
-            self.registers[Term("input", text=name)] = self.put(
+            self.registers[make("input", text=name)] = self.put(
                 Step("input", axis, spec.scale),
                 Facts(spec.minimum, spec.maximum, size, spec.scale),
             )
@@ -51,8 +56,13 @@ class Circuit:
             )
 
     def put(self, step, facts):
+        if not self.legacy and step.op != "guard":
+            if step.op in ("+", "*", "add_same", "=", "!=") and step.a > step.b:
+                step = replace(step, a=step.b, b=step.a)
+            if step in self.cache:
+                return self.cache[step]
         self.bound(facts.n, facts.d)
-        if len(self.steps) >= self.max_steps:
+        if self.legacy and len(self.steps) >= self.max_steps:
             raise CompileError(
                 f"This formula exceeds max_steps={self.max_steps}. "
                 "Simplify the formula or increase max_steps."
@@ -60,6 +70,21 @@ class Circuit:
         index = len(self.steps)
         self.steps.append(step)
         self.facts.append(facts)
+        self.cache[step] = index
+        # A known common denominator permits an addition with no cross products.
+        if step.op in ("input", "constant", "floor", "ceil", "round"):
+            scale = facts.d
+        elif step.op in ("abs", "neg", "add_same", "sub_same"):
+            scale = self.scales[step.a]
+        elif step.op in ("+", "-", "*", "min", "max"):
+            left, right = self.scales[step.a], self.scales[step.b]
+            if step.op in ("min", "max"):
+                scale = left if left == right else None
+            else:
+                scale = left * right if left and right else None
+        else:
+            scale = None
+        self.scales.append(scale)
         if facts.lo > 0 or facts.hi < 0:
             self.nonzero.add(index)
         if facts.lo >= 0:
@@ -74,6 +99,23 @@ class Circuit:
 
     def binary(self, op, a, b, denominator=None):
         x, y = self.facts[a], self.facts[b]
+        if not self.legacy:
+            # Both operands have already passed their domain checks.
+            if op == "-" and a == b:
+                return self.constant(Fraction(0))
+            if op in ("+", "-") and y.lo == y.hi == 0:
+                return a
+            if op == "+" and x.lo == x.hi == 0:
+                return b
+            if op in ("*", "/") and y.lo == y.hi == 1:
+                return a
+            if op == "*" and x.lo == x.hi == 1:
+                return b
+            if op == "*" and (x.lo == x.hi == 0 or y.lo == y.hi == 0):
+                return self.constant(Fraction(0))
+            if op == "/" and a == b and b in self.nonzero:
+                return self.constant(Fraction(1))
+        instruction = op
         if op in _COMPARE or op in ("min", "max"):
             self.bound(x.n * y.d, x.d * y.n)
             if op in _COMPARE:
@@ -86,7 +128,11 @@ class Circuit:
                 lo, hi = x.lo + y.lo, x.hi + y.hi
             else:
                 lo, hi = x.lo - y.hi, x.hi - y.lo
-            facts = Facts(lo, hi, x.n * y.d + y.n * x.d, x.d * y.d)
+            if not self.legacy and self.scales[a] and self.scales[a] == self.scales[b]:
+                instruction = "add_same" if op == "+" else "sub_same"
+                facts = Facts(lo, hi, x.n + y.n, self.scales[a])
+            else:
+                facts = Facts(lo, hi, x.n * y.d + y.n * x.d, x.d * y.d)
         elif op == "*":
             ends = (x.lo * y.lo, x.lo * y.hi, x.hi * y.lo, x.hi * y.hi)
             lo = max(0, min(ends)) if a == b else min(ends)
@@ -108,7 +154,7 @@ class Circuit:
             facts = Facts(lo, hi, n, d)
         else:
             raise NeedsCover
-        index = self.put(Step(op, a, b), facts)
+        index = self.put(Step(instruction, a, b), facts)
         if op in ("*", "/") and a in self.nonzero and b in self.nonzero:
             self.nonzero.add(index)
         if op == "-" and (a, b) in self.distinct:
@@ -150,6 +196,8 @@ class Circuit:
 
     def defined(self, term):
         """Prove a discarded subexpression is a defined real on the whole grid."""
+        if term in self.defined_terms:
+            return
         if term.closed:
             as_real(term.evaluate({}))
         elif term.op in ("+", "-", "*", "neg"):
@@ -163,6 +211,7 @@ class Circuit:
             self.defined(term.args[0])
         else:
             self.lower(term)
+        self.defined_terms.add(term)
 
     @staticmethod
     def square_base(term):
@@ -203,6 +252,9 @@ class Circuit:
         else:
             self.bound(2 * x.d)
             n, d = x.n * scale, scale
+            if not self.legacy and (den := self.scales[a]):
+                self.bound(n)
+                n = (n + den - 1) // den
 
         def endpoint(q):
             return Fraction(*round_pair(op, q.numerator, q.denominator, scale))
@@ -240,7 +292,7 @@ class Circuit:
             result = self.lower(inner)
             self.positive(result, inner)
         elif op == "sqrt" and len(args) == 1 and (base := self.square_base(args[0])) is not None:
-            result = self.lower(Term("abs", (base,)))
+            result = self.lower(make("abs", (base,)))
         elif (
             (base := self.square_base(term)) is not None
             and base.op == "sqrt"
@@ -260,7 +312,10 @@ class Circuit:
         elif op == "abs" and len(args) == 1:
             a = self.lower(args[0])
             x = self.facts[a]
-            result = self.put(Step(op, a), Facts(0, max(abs(x.lo), abs(x.hi)), x.n, x.d))
+            if not self.legacy and a in self.nonnegative:
+                result = a
+            else:
+                result = self.put(Step(op, a), Facts(0, max(abs(x.lo), abs(x.hi)), x.n, x.d))
             if a in self.nonzero:
                 self.nonzero.add(result)
         elif op in ("min", "max") and args:
@@ -373,3 +428,30 @@ class Circuit:
             else:
                 self.bound(x.n << left, 2 * x.d << right)
         return index, output
+
+
+def compact(steps, results):
+    """Drop speculative work after domain checking. Guards always remain live."""
+    unary = {"abs", "neg", "ceil", "floor", "round", "guard"}
+    sources = {"input", "constant"}
+    live = {r.index for r in results if r.tree is None}
+    for i in reversed(range(len(steps))):
+        step = steps[i]
+        if step.op in ("guard", "input"):
+            live.add(i)
+        if i in live and step.op not in sources:
+            live.add(step.a)
+            if step.op not in unary:
+                live.add(step.b)
+    mapped, program = {}, []
+    for i, step in enumerate(steps):
+        if i in live:
+            if step.op not in sources:
+                step = replace(
+                    step, a=mapped[step.a], b=step.b if step.op in unary else mapped[step.b]
+                )
+            mapped[i] = len(program)
+            program.append(step)
+    return tuple(program), tuple(
+        replace(r, index=mapped[r.index]) if r.tree is None else r for r in results
+    )

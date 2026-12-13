@@ -227,11 +227,13 @@ def test_repeated_squaring_stays_compact():
     assert power.bounds.max_steps <= 42
 
 
-def test_unbounded_trace_expansion_fails_early():
-    with pytest.raises(CompileError, match="expanded formula"):
+def test_shared_trace_avoids_exponential_expansion():
+    @em.function(x=Input(-1, 1), max_steps=3)
+    def shared(x):
+        for _ in range(60):
+            x = x - x
+        return x
 
-        @em.function(x=Input(-1, 1))
-        def shared(x):
-            for _ in range(60):
-                x = x - x
-            return x
+    assert shared(1) == shared(-1) == 0
+    assert len(shared.to_json()) < 4000
+    assert Plan.from_json(shared.to_json()) == shared

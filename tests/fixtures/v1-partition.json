@@ -1,0 +1,1 @@
+{"binary":null,"bounds":{"cases":8,"max_bits":10,"max_steps":5,"proofs":0,"strategy":"partition"},"expression":"sin(x)","format":"exactmath-plan-v1","inputs":[["x","0","7",0]],"limits":[4096,256,256],"mode":"nearest-even","places":3,"proofs":[],"require":[],"sha256":"dda9876c398907cb5e9b938a515d655ae15648f50cfa86f795d04520127c7192"}

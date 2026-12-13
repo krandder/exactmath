@@ -529,9 +529,9 @@ def log(x, base=None) -> Real | Complex:
     from .tracing import Symbol
 
     if isinstance(x, Symbol) or isinstance(base, Symbol):
-        from .tracing import _text
+        from .tracing import _function
 
-        return Symbol(f"log({_text(x)}, {_text(base)})")
+        return _function("log")(x, base)
     b = Real(base)
     if b <= 0 or b == 1:
         raise DomainError("The base of a logarithm must be positive and different from 1.")

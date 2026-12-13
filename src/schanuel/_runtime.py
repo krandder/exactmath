@@ -261,7 +261,11 @@ def execute(steps: tuple[Step, ...], inputs: tuple[int, ...]) -> list[tuple[int,
         else:
             n, d = registers[a]
             m, e = registers[b]
-            if op == "+":
+            if op == "add_same":
+                pair = n + m, d
+            elif op == "sub_same":
+                pair = n - m, d
+            elif op == "+":
                 pair = n * e + m * d, d * e
             elif op == "-":
                 pair = n * e - m * d, d * e
@@ -282,3 +286,23 @@ def execute(steps: tuple[Step, ...], inputs: tuple[int, ...]) -> list[tuple[int,
                 pair = int(_COMPARE[op](n * e, m * d)), 1
         registers.append(pair)
     return registers
+
+
+@dataclass(frozen=True, slots=True)
+class Result:
+    """One final conversion or lookup, after the shared guarded program."""
+
+    name: str | None
+    index: int
+    output: Output
+    tree: Split | Leaf | None = None
+
+    def get(self, registers, ticks):
+        tree = self.tree
+        if tree is None:
+            return self.output.emit(*registers[self.index])
+        while isinstance(tree, Split):
+            tree = tree.left if ticks[tree.axis] <= tree.cut else tree.right
+        if tree.value is None:
+            raise ArithmeticError("An excluded region passed its input checks.")
+        return tree.value

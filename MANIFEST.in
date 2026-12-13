@@ -1,4 +1,4 @@
 include DESIGN.md MISSION.md STATUS.md
 recursive-include benchmarks *.py *.json
 recursive-include examples *.py
-recursive-include tests *.py
+recursive-include tests *.py *.json

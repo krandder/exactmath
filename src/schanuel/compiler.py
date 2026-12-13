@@ -5,30 +5,30 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 
-from ._circuit import Circuit, NeedsCover
+from ._circuit import Circuit, NeedsCover, compact
 from ._cover import Cover
-from ._formula import Evidence, formula
+from ._formula import Evidence, Term, decode_source, encode_source, formula
 from ._runtime import (
     Bounds,
     CompileError,
     Input,
     InputError,
-    Leaf,
     Output,
-    Split,
+    Result,
     Step,
     _fixed,
     execute,
 )
 from .certificate import _object
-from .parser import _COMPARE
 from .real import _sign_recorder
 from .rounding import Rounding
 
-_FORMAT = "exactmath-plan-v1"
+_FORMAT = "exactmath-plan-v2"
+_LEGACY = "exactmath-plan-v1"
 
 
 def _json(obj):
@@ -37,6 +37,21 @@ def _json(obj):
 
 def _digest(record):
     return hashlib.sha256(_json(record).encode()).hexdigest()
+
+
+def _budget(bounds, max_steps, max_bits, max_cases):
+    for name, limit, actual in (
+        ("max_steps", max_steps, bounds.max_steps),
+        ("max_bits", max_bits, bounds.max_bits),
+        ("max_cases", max_cases, bounds.cases),
+    ):
+        if limit is None:
+            continue
+        if type(limit) is not int or limit < 0:
+            raise CompileError(f"{name} must be a nonnegative integer.")
+        if actual > limit:
+            unit = {"max_steps": "steps", "max_bits": "bits", "max_cases": "regions"}[name]
+            raise CompileError(f"The plan needs {actual} {unit}, exceeding {name}={limit}.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,11 +63,21 @@ class Plan:
     require: tuple[str, ...]
     bounds: Bounds
     _steps: tuple[Step, ...] = field(repr=False)
-    _result: int = field(repr=False)
-    _output: Output = field(repr=False)
-    _tree: Split | Leaf | None = field(repr=False)
+    _results: tuple[Result, ...] = field(repr=False)
+    _source: str = field(repr=False)
+    _settings: tuple[int | None, str | None, Rounding] = field(repr=False)
     _proofs: tuple[str, ...] = field(repr=False)
     _limits: tuple[int, int, int] = field(repr=False)
+    _legacy: bool = field(repr=False, default=False)
+
+    @property
+    def output_names(self) -> tuple[str, ...]:
+        """Names in return order, or an empty tuple for a scalar plan."""
+        return tuple(r.name for r in self._results if r.name is not None)
+
+    @property
+    def _output(self):
+        return self._results[0].output
 
     def __call__(self, /, *args, **kwargs):
         if len(args) + len(kwargs) != len(self.inputs):
@@ -67,15 +92,10 @@ class Plan:
             else:
                 raise InputError(f"Supply {name} exactly once.")
             ticks.append(spec.read(name, value))
-        registers = execute(self._steps, tuple(ticks))
-        tree = self._tree
-        if tree is None:
-            return self._output.emit(*registers[self._result])
-        while isinstance(tree, Split):
-            tree = tree.left if ticks[tree.axis] <= tree.cut else tree.right
-        if tree.value is None:
-            raise ArithmeticError("An excluded region passed its input checks.")
-        return tree.value
+        registers = execute(self._steps, ticks)
+        if self._results[0].name is None:
+            return self._results[0].get(registers, ticks)
+        return {r.name: r.get(registers, ticks) for r in self._results}
 
     @property
     def grid_size(self) -> int:
@@ -84,78 +104,78 @@ class Plan:
 
     def check_budget(self, *, max_steps=None, max_bits=None, max_cases=None) -> None:
         """Reject a verified plan that exceeds a caller's own deployment limits."""
-        for name, limit, actual in (
-            ("max_steps", max_steps, self.bounds.max_steps),
-            ("max_bits", max_bits, self.bounds.max_bits),
-            ("max_cases", max_cases, self.bounds.cases),
-        ):
-            if limit is None:
-                continue
-            if type(limit) is not int or limit < 0:
-                raise CompileError(f"{name} must be a nonnegative integer.")
-            if actual > limit:
-                unit = {"max_steps": "steps", "max_bits": "bits", "max_cases": "regions"}[name]
-                raise CompileError(f"The plan needs {actual} {unit}, exceeding {name}={limit}.")
+        _budget(self.bounds, max_steps, max_bits, max_cases)
 
     def explain(self) -> str:
         b = self.bounds
-        path = (
-            f"Lookup in {b.cases} certified regions."
-            if b.strategy == "partition"
-            else "Straight-line integer arithmetic."
-        )
+        path = {
+            "arithmetic": "Straight-line integer arithmetic.",
+            "partition": f"Lookup in {b.cases} certified regions.",
+            "mixed": f"Integer arithmetic and lookup in {b.cases} certified regions.",
+        }[b.strategy]
         evidence = ""
         if b.proofs:
             evidence = f" Saved {b.proofs} sign proof{'s' if b.proofs != 1 else ''}."
+        if self.output_names:
+            path += f" Shared inputs for {', '.join(self.output_names)}."
         return (
             f"{path} At most {b.max_steps} plan steps and {b.max_bits}-bit integers "
             f"per call. No runtime proof search.{evidence}"
         )
 
     def to_json(self) -> str:
-        """Export the input contract and proofs. No executable code is serialized."""
+        """Export data and evidence. The file contains no executable code."""
+        places, binary, mode = self._settings
         record = {
-            "format": _FORMAT,
-            "expression": self.expression,
+            "format": _LEGACY if self._legacy else _FORMAT,
             "inputs": [
                 [name, _fixed(s.lower, s.places), _fixed(s.upper, s.places), s.places]
                 for name, s in self.inputs
             ],
-            "require": self.require,
-            "places": self._output.places if self._output.kind == "fixed" else None,
-            "binary": self._output.kind if self._output.kind in ("f32", "f64") else None,
-            "mode": self._output.mode.value,
+            "places": places,
+            "binary": binary,
+            "mode": mode.value,
             "limits": self._limits,
             "bounds": asdict(self.bounds),
             "proofs": [json.loads(p) for p in self._proofs],
         }
+        if self._legacy:
+            record.update(expression=self.expression, require=self.require)
+        else:
+            record["source"] = json.loads(self._source)
         return _json({**record, "sha256": _digest(record)})
 
     @classmethod
     def from_json(cls, text: str | bytes) -> Plan:
-        """Rebuild the plan and verify the saved evidence without relation search.
+        """Rebuild the plan and verify saved evidence without relation search.
 
-        Treat the artifact like source code in size and trust. Its checksum
-        detects accidental edits. It does not authenticate a sender.
+        Treat artifacts like source code in size and trust. Checksums detect
+        accidental edits. They do not authenticate a sender.
         """
         try:
             obj = json.loads(text, object_pairs_hook=_object)
-            if not isinstance(obj, dict) or obj.get("format") != _FORMAT:
+            if not isinstance(obj, dict) or obj.get("format") not in (_FORMAT, _LEGACY):
                 raise CompileError("Unsupported plan format.")
             sha = obj.pop("sha256")
             if sha != _digest(obj):
                 raise CompileError("The saved plan checksum does not match.")
             inputs = {name: Input(lo, hi, places=places) for name, lo, hi, places in obj["inputs"]}
             evidence = Evidence(tuple(_json(d) for d in obj["proofs"]))
+            legacy = obj["format"] == _LEGACY
+            if legacy:
+                outputs, checks = ((None, obj["expression"]),), tuple(obj["require"])
+            else:
+                outputs, checks = decode_source(obj["source"], inputs)
             plan = _build(
-                obj["expression"],
+                outputs,
                 inputs,
-                tuple(obj["require"]),
+                checks,
                 obj["places"],
                 obj["binary"],
                 Rounding(obj["mode"]),
                 tuple(obj["limits"]),
                 evidence,
+                legacy=legacy,
             )
             if plan.to_json() != _json({**obj, "sha256": sha}):
                 raise CompileError("The saved plan does not match the verified bounds and proofs.")
@@ -174,7 +194,34 @@ class Plan:
             raise CompileError(f"Invalid saved plan. {exc}") from exc
 
 
-def _build(expression, inputs, require, places, binary, mode, limits, evidence):
+def _terms(outputs, inputs, require):
+    if not outputs:
+        raise CompileError("Supply at least one named output.")
+    grouped = outputs[0][0] is not None
+    seen = set()
+    for name, _ in outputs:
+        if grouped and (
+            not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name)
+        ):
+            raise CompileError("Use simple names for every output, e.g. subtotal or sales_tax.")
+        if name in seen or (not grouped and len(outputs) != 1):
+            raise CompileError("Each output must have a unique name.")
+        seen.add(name)
+    source = encode_source(outputs, require)
+    # Validate traced constants, input names and edges just as on a saved graph.
+    if source["nodes"]:
+        decode_source(source, inputs)
+
+    def parse(t):
+        return t if isinstance(t, Term) else formula(t, inputs)
+
+    fields = tuple((name, parse(t)) for name, t in outputs)
+    guards = tuple(parse(t) for t in require)
+    expression = ", ".join(f"{name} = {t}" if grouped else str(t) for name, t in outputs)
+    return fields, guards, expression, _json(source)
+
+
+def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, legacy=False):
     max_bits, max_steps, max_cases = limits
     for name, limit in zip(("max_bits", "max_steps", "max_cases"), limits, strict=True):
         minimum = 0 if name == "max_cases" else 1
@@ -187,65 +234,81 @@ def _build(expression, inputs, require, places, binary, mode, limits, evidence):
     for name, spec in inputs.items():
         if not isinstance(name, str) or name != name.lower() or type(spec) is not Input:
             raise CompileError("Use lowercase names and Input ranges, e.g. people=Input(1, 12).")
-    term = formula(expression, inputs)
-    guards = tuple(formula(s, inputs) for s in require)
-    if term.op in _COMPARE:
-        if binary is not None or places is not None:
-            raise CompileError("A comparison returns True or False. Omit places and binary.")
-        kind = "boolean"
-    else:
-        kind = binary or ("fixed" if places is not None else "fraction")
-    output = Output(kind, places or 0, mode)
-    circuit = Circuit(inputs, max_bits, max_steps)
+    fields, guards, expression, source = _terms(outputs, inputs, require)
+    if (binary is not None or places is not None) and all(t.predicate for _, t in fields):
+        raise CompileError("A comparison returns True or False. Omit places and binary.")
+    kind = binary or ("fixed" if places is not None else "fraction")
+    circuit = Circuit(inputs, max_bits, max_steps, legacy=legacy)
     token = _sign_recorder.set(evidence)
     try:
-        for text, guard in zip(require, guards, strict=True):
+        checks = tuple(map(str, require))
+        for text, guard in zip(checks, guards, strict=True):
             circuit.guard(guard, text)
         prefix = tuple(circuit.steps)
-        prefix_width = circuit.width
-        try:
-            index, output = circuit.finish(term, output)
-            steps, tree = tuple(circuit.steps), None
-            count, width, cases = len(steps) + 1, circuit.width, 0
-            strategy = "arithmetic"
-        except NeedsCover:
-            if not max_cases:
-                raise CompileError(
-                    "Cannot certify this with arithmetic alone. "
-                    "Increase max_cases above 0 to allow a partition."
-                ) from None
-            # Discard partial arithmetic. Only the input checks execute
-            # before looking up a precomputed result.
-            steps, index = prefix, -1
-            cover = Cover(inputs, guards, steps, term, output, max_cases, max_steps, max_bits)
-            tree = cover.build(tuple((s.lower, s.upper) for s in inputs.values()))
-            count, width, cases = (
-                len(steps) + cover.depth + 1,
-                max(prefix_width, cover.width),
-                cover.cases,
+        width = circuit.width
+        depth = cases = 0
+        results = []
+        for name, term in fields:
+            output = Output(
+                "boolean" if term.predicate else kind, 0 if term.predicate else places or 0, mode
             )
-            strategy = "partition"
+            try:
+                index, output = circuit.finish(term, output)
+                results.append(Result(name, index, output))
+                width = max(width, circuit.width)
+            except NeedsCover:
+                if cases >= max_cases:
+                    raise CompileError(
+                        f"Cannot certify this with arithmetic alone within max_cases={max_cases}. "
+                        "Increase max_cases to allow more regions."
+                    ) from None
+                cover = Cover(
+                    inputs,
+                    guards,
+                    prefix,
+                    term,
+                    output,
+                    max_cases - cases,
+                    max_steps,
+                    max_bits,
+                    legacy=legacy,
+                )
+                tree = cover.build(tuple((s.lower, s.upper) for s in inputs.values()))
+                results.append(Result(name, -1, output, tree))
+                cases += cover.cases
+                depth += cover.depth
+                width = max(width, cover.width)
+        if legacy:
+            steps = prefix if cases else tuple(circuit.steps)
+            results = tuple(results)
+        else:
+            steps, results = compact(circuit.steps, results)
+        count = len(steps) + depth + len(results)
         if count > max_steps:
             raise CompileError(f"This formula needs {count} plan steps. Increase max_steps.")
     finally:
         _sign_recorder.reset(token)
+    strategy = (
+        "arithmetic" if not cases else "partition" if all(r.tree for r in results) else "mixed"
+    )
     bounds = Bounds(strategy, count, width, cases, len(evidence.proofs))
     return Plan(
         expression,
         tuple(inputs.items()),
-        require,
+        checks,
         bounds,
         steps,
-        index,
-        output,
-        tree,
+        results,
+        source,
+        (places, binary, mode),
         tuple(evidence.proofs),
         limits,
+        legacy,
     )
 
 
 def compile(
-    expression: str,
+    expression: str | Mapping[str, str],
     *,
     inputs: Mapping[str, Input] | None = None,
     places: int | None = None,
@@ -278,8 +341,14 @@ def compile(
             raise CompileError("Each input must be declared once.")
         specs.update(variables)
         checks = (require,) if isinstance(require, str) else tuple(require)
+        if isinstance(expression, Mapping):
+            outputs = tuple(expression.items())
+            if any(name is None for name, _ in outputs):
+                raise CompileError("Use a name for every output.")
+        else:
+            outputs = ((None, expression),)
         return _build(
-            expression,
+            outputs,
             specs,
             checks,
             places,

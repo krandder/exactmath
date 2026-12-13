@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ._formula import Term
+from ._formula import Term, make
 from ._runtime import CompileError
 from .parser import _COMPARE, as_real
 from .real import Real, pi
@@ -58,6 +58,14 @@ def _combine(circuit, op, left, right):
 
 
 def _linear(circuit, term: Term) -> Linear:
+    if circuit.legacy:
+        return _collect(circuit, term)
+    if term not in circuit.linear:
+        circuit.linear[term] = _collect(circuit, term)
+    return circuit.linear[term]
+
+
+def _collect(circuit, term: Term) -> Linear:
     """Distribute rational factors and collect uses of the same real coefficient."""
     op, args = term.op, term.args
     if term.closed:
@@ -191,7 +199,7 @@ def reduce_output(circuit, term: Term, output):
             return _monotone(circuit, term)
         except NeedsCover:
             pass
-        root = Term("-", term.args)
+        root = make("-", term.args)
         quantum = 1
     else:
         root = term

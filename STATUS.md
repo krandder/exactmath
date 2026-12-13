@@ -419,3 +419,17 @@ installation of the prior wheel imported successfully with python-flint
 `a3741937d974de3ca0d034b867181124b4f1c44b2c59a8ad89aba4a732b6428b`.
 The new graph, grouped results, checking and batch contracts are specified
 in the design. No new implementation results are claimed at this point.
+
+## Shared graph and grouped answers
+
+The original compiler, tracing, rounding, cut, cover, command and guide
+suite passed **549 tests** after the graph change. The additional **32
+shared-plan tests** passed after tightening rounded numerator bounds and
+skipping irrelevant partition axes. They include three historical artifacts
+built by the isolated 0.2.0 wheel. A 60-level repeated difference, previously
+rejected after exponential string growth, compiles to three instructions.
+A four-result checkout with quantity and explicit line tax rounding uses
+13 instructions including conversions. Both arithmetic and lookup outputs
+can share an input contract. Multiple lookup depths and sizes are added.
+The new source encoding is under development until the separate program
+checker and release tests land.
