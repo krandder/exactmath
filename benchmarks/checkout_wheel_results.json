@@ -1,0 +1,202 @@
+{
+  "python": "3.12.3",
+  "machine": "x86_64",
+  "rows": 10000,
+  "repeats": 11,
+  "seed": 991384,
+  "formulas": {
+    "subtotal": "price * quantity",
+    "tax": "round(price * quantity * tax, 2)",
+    "total": "price * quantity + round(price * quantity * tax, 2)",
+    "free_shipping": "price * quantity >= 50"
+  },
+  "method": "Warm runs in separate interpreters. Each scalar plan takes only its own inputs. Every batch is checked against integer cents and Fraction. Timings include input decoding, all four outputs and row allocation. Build and full verification are measured separately.",
+  "results": {
+    "previous_separate": {
+      "version": "0.2.0",
+      "engine": "scalar",
+      "plans": 4,
+      "steps_per_row": 25,
+      "max_bits": 64,
+      "file_bytes": 1648,
+      "expected_sha256": "43c534fc35fb0640a9a511b0992eaafc9560b0d624e4f92f1649916f24412151",
+      "timings": {
+        "build": {
+          "median_wall_us": 611.298,
+          "median_cpu_us": 607.166,
+          "wall_samples_us": [
+            598.025,
+            611.298,
+            752.171,
+            1061.568,
+            812.417,
+            591.748,
+            533.875,
+            498.858,
+            650.471,
+            612.714,
+            423.705
+          ]
+        },
+        "verify": {
+          "median_wall_us": 1294.488,
+          "median_cpu_us": 1213.333,
+          "wall_samples_us": [
+            1357.924,
+            1300.981,
+            1322.007,
+            2848.104,
+            1299.709,
+            1195.981,
+            1108.481,
+            1073.255,
+            1294.488,
+            1259.141,
+            1058.744
+          ]
+        },
+        "per_row": {
+          "median_wall_us": 32.097,
+          "median_cpu_us": 29.855,
+          "wall_samples_us": [
+            31.362,
+            39.25,
+            41.607,
+            40.623,
+            30.84,
+            33.446,
+            32.097,
+            31.775,
+            23.719,
+            32.013,
+            35.964
+          ]
+        }
+      }
+    },
+    "current_separate": {
+      "version": "0.3.0",
+      "engine": "scalar",
+      "plans": 4,
+      "steps_per_row": 25,
+      "max_bits": 50,
+      "file_bytes": 2643,
+      "expected_sha256": "43c534fc35fb0640a9a511b0992eaafc9560b0d624e4f92f1649916f24412151",
+      "timings": {
+        "build": {
+          "median_wall_us": 2976.308,
+          "median_cpu_us": 2566.159,
+          "wall_samples_us": [
+            3599.745,
+            3111.983,
+            2557.46,
+            2270.227,
+            2976.308,
+            2824.109,
+            2561.72,
+            2484.592,
+            6346.756,
+            4085.646,
+            3332.569
+          ]
+        },
+        "verify": {
+          "median_wall_us": 3780.064,
+          "median_cpu_us": 3567.954,
+          "wall_samples_us": [
+            4484.27,
+            3364.58,
+            3672.509,
+            4677.264,
+            3780.064,
+            4380.926,
+            3575.168,
+            3402.545,
+            3544.386,
+            4727.208,
+            3858.386
+          ]
+        },
+        "per_row": {
+          "median_wall_us": 22.779,
+          "median_cpu_us": 21.349,
+          "wall_samples_us": [
+            20.352,
+            22.746,
+            22.346,
+            22.011,
+            21.657,
+            22.779,
+            25.796,
+            22.95,
+            26.356,
+            27.66,
+            25.202
+          ]
+        }
+      }
+    },
+    "current_grouped": {
+      "version": "0.3.0",
+      "engine": "grouped",
+      "plans": 1,
+      "steps_per_row": 13,
+      "max_bits": 50,
+      "file_bytes": 1071,
+      "expected_sha256": "43c534fc35fb0640a9a511b0992eaafc9560b0d624e4f92f1649916f24412151",
+      "timings": {
+        "build": {
+          "median_wall_us": 1549.879,
+          "median_cpu_us": 1254.659,
+          "wall_samples_us": [
+            1566.09,
+            1119.503,
+            1259.465,
+            1275.551,
+            1549.879,
+            1595.701,
+            1934.942,
+            1243.154,
+            1575.029,
+            1167.85,
+            1820.35
+          ]
+        },
+        "verify": {
+          "median_wall_us": 1600.161,
+          "median_cpu_us": 1574.322,
+          "wall_samples_us": [
+            2002.848,
+            1507.067,
+            1571.476,
+            1530.413,
+            1600.161,
+            1443.884,
+            1713.95,
+            2009.873,
+            1865.343,
+            1364.741,
+            2479.87
+          ]
+        },
+        "per_row": {
+          "median_wall_us": 12.723,
+          "median_cpu_us": 10.296,
+          "wall_samples_us": [
+            22.787,
+            13.662,
+            12.216,
+            11.235,
+            12.723,
+            13.402,
+            11.779,
+            16.786,
+            12.789,
+            10.587,
+            11.478
+          ]
+        }
+      }
+    }
+  }
+}

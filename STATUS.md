@@ -579,7 +579,7 @@ Both passed pip check. Tests ran outside the checkout in isolated Python
 mode and checked the paths of the imported modules. Both installations
 passed all 11 Python guide snippets, three application scripts, both import
 and command names, seven terminal demonstrations, calculator certificate
-transfer, grouped CLI builds, streamed JSON input, stricter consumer limits
+transfer, grouped CLI builds, JSON batches on standard input, stricter limits
 and row errors without partial output. The packaged arithmetic checker ran
 with `-I -S` and rejected a 49-bit budget on the 50-bit receipt.
 
@@ -590,6 +590,16 @@ command processes. The installed wheel's local calculator passed Chromium
 at 1280×840, 820×768, 390×844 and 320×720. The standalone checkout overview
 passed all three views and three order limits at 21 viewport sizes from
 320 to 1440 pixels wide.
+
+The suite shipped in the source archive passed all **1,190 tests** again
+in 39.81 seconds without coverage instrumentation. It ran outside the
+checkout in isolated mode against the installed distribution. A second
+checkout benchmark ran concurrently with these tests, using the installed
+0.3.0 wheel. Medians were 32.097 microseconds per order for 0.2.0, 22.779
+for four separate 0.3.0 plans and 12.723 for the shared plan. The speedup
+over 0.2.0 was 2.52× in this run. The answers, file sizes, step counts
+and integer widths matched the first run. See
+`benchmarks/checkout_wheel_results.json` for the second set of samples.
 
 The distribution is local. No artifact was uploaded to a package registry.
 The general identity search still depends on complex Schanuel for its
