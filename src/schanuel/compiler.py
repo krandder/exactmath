@@ -7,7 +7,8 @@ import json
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field, replace
 
 from ._circuit import Circuit, NeedsCover, compact
 from ._cover import Cover
@@ -15,6 +16,7 @@ from ._formula import Evidence, Term, decode_source, encode_source, formula
 from ._runtime import (
     Bounds,
     CompileError,
+    Diagnostic,
     Input,
     InputError,
     Output,
@@ -51,7 +53,12 @@ def _budget(bounds, max_steps, max_bits, max_cases):
             raise CompileError(f"{name} must be a nonnegative integer.")
         if actual > limit:
             unit = {"max_steps": "steps", "max_bits": "bits", "max_cases": "regions"}[name]
-            raise CompileError(f"The plan needs {actual} {unit}, exceeding {name}={limit}.")
+            raise CompileError(
+                f"The plan needs {actual} {unit}, exceeding {name}={limit}.",
+                code="budget",
+                setting=name,
+                needed=actual,
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +103,23 @@ class Plan:
         if self._results[0].name is None:
             return self._results[0].get(registers, ticks)
         return {r.name: r.get(registers, ticks) for r in self._results}
+
+    def for_batch(
+        self, max_rows: int, *, max_steps=None, max_bits=None, max_cases=None
+    ) -> BatchPlan:
+        """Check the total cost of a batch once, before accepting any rows."""
+        batch = BatchPlan(self, max_rows)
+        batch.check_budget(max_steps=max_steps, max_bits=max_bits, max_cases=max_cases)
+        return batch
+
+    def batch(self, rows, *, max_rows=None, max_steps=None):
+        """Evaluate a sized collection, or supply max_rows for a streaming input."""
+        if max_rows is None:
+            try:
+                max_rows = len(rows)
+            except TypeError:
+                raise InputError("Supply max_rows for a stream of rows.") from None
+        return self.for_batch(max_rows, max_steps=max_steps)(rows)
 
     @property
     def grid_size(self) -> int:
@@ -194,6 +218,90 @@ class Plan:
             raise CompileError(f"Invalid saved plan. {exc}") from exc
 
 
+@dataclass(frozen=True, slots=True)
+class BatchPlan:
+    """A reusable bound on a whole call. Shared proofs and trees count once."""
+
+    plan: Plan
+    max_rows: int
+
+    def __post_init__(self):
+        if type(self.max_rows) is not int or self.max_rows < 0:
+            raise CompileError("max_rows must be a nonnegative integer.")
+
+    @property
+    def bounds(self) -> Bounds:
+        scalar = self.plan.bounds
+        return replace(scalar, max_steps=scalar.max_steps * self.max_rows)
+
+    def check_budget(self, *, max_steps=None, max_bits=None, max_cases=None):
+        _budget(self.bounds, max_steps, max_bits, max_cases)
+
+    def __call__(self, rows):
+        if isinstance(rows, (str, bytes, Mapping)):
+            raise InputError("Supply a collection of rows, e.g. [(10, 3), (20, 4)].")
+        try:
+            iterator = iter(rows)
+        except TypeError:
+            raise InputError("Supply an iterable of rows.") from None
+        plan = self.plan
+        output = []
+        for i, row in enumerate(iterator, start=1):
+            try:
+                if i > self.max_rows:
+                    raise InputError(f"At most {self.max_rows} rows are allowed.")
+                if isinstance(row, (list, tuple)):
+                    value = plan(*row)
+                elif isinstance(row, Mapping):
+                    if any(not isinstance(k, str) for k in row):
+                        raise InputError("Use input names as keys.")
+                    value = plan(**row)
+                elif len(plan.inputs) == 1:
+                    value = plan(row)
+                else:
+                    raise InputError("Supply one tuple or dictionary per row.")
+                output.append(value)
+            except InputError as exc:
+                raise InputError(str(exc), row=i) from exc
+        return output
+
+
+@dataclass(frozen=True, slots=True)
+class Analysis:
+    """A successful analysis contains the ready-to-use plan. A rejection has an issue."""
+
+    plan: Plan | None
+    issue: Diagnostic | None
+
+    @property
+    def ok(self) -> bool:
+        return self.plan is not None
+
+    def explain(self) -> str:
+        return self.plan.explain() if self.plan is not None else str(self.issue)
+
+
+def analyze(expression, **options) -> Analysis:
+    """Try compilation and return a structured result, without repeating the build."""
+    try:
+        return Analysis(compile(expression, **options), None)
+    except CompileError as exc:
+        return Analysis(None, exc.diagnostic)
+
+
+@contextmanager
+def _location(name, term):
+    try:
+        yield
+    except CompileError as exc:
+        exc.locate(name, term)
+        raise
+    except (ValueError, TypeError, ArithmeticError, RecursionError) as exc:
+        problem = CompileError(f"Cannot compile this formula. {exc}")
+        problem.locate(name, term)
+        raise problem from exc
+
+
 def _terms(outputs, inputs, require):
     if not outputs:
         raise CompileError("Supply at least one named output.")
@@ -215,7 +323,10 @@ def _terms(outputs, inputs, require):
     def parse(t):
         return t if isinstance(t, Term) else formula(t, inputs)
 
-    fields = tuple((name, parse(t)) for name, t in outputs)
+    fields = []
+    for name, t in outputs:
+        with _location(name, t):
+            fields.append((name, parse(t)))
     guards = tuple(parse(t) for t in require)
     expression = ", ".join(f"{name} = {t}" if grouped else str(t) for name, t in outputs)
     return fields, guards, expression, _json(source)
@@ -243,41 +354,47 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
     try:
         checks = tuple(map(str, require))
         for text, guard in zip(checks, guards, strict=True):
-            circuit.guard(guard, text)
+            with _location(None, text):
+                circuit.guard(guard, text)
         prefix = tuple(circuit.steps)
         width = circuit.width
         depth = cases = 0
         results = []
         for name, term in fields:
-            output = Output(
-                "boolean" if term.predicate else kind, 0 if term.predicate else places or 0, mode
-            )
-            try:
-                index, output = circuit.finish(term, output)
-                results.append(Result(name, index, output))
-                width = max(width, circuit.width)
-            except NeedsCover:
-                if cases >= max_cases:
-                    raise CompileError(
-                        f"Cannot certify this with arithmetic alone within max_cases={max_cases}. "
-                        "Increase max_cases to allow more regions."
-                    ) from None
-                cover = Cover(
-                    inputs,
-                    guards,
-                    prefix,
-                    term,
-                    output,
-                    max_cases - cases,
-                    max_steps,
-                    max_bits,
-                    legacy=legacy,
+            with _location(name, term):
+                output = Output(
+                    "boolean" if term.predicate else kind,
+                    0 if term.predicate else places or 0,
+                    mode,
                 )
-                tree = cover.build(tuple((s.lower, s.upper) for s in inputs.values()))
-                results.append(Result(name, -1, output, tree))
-                cases += cover.cases
-                depth += cover.depth
-                width = max(width, cover.width)
+                try:
+                    index, output = circuit.finish(term, output)
+                    results.append(Result(name, index, output))
+                    width = max(width, circuit.width)
+                except NeedsCover:
+                    if cases >= max_cases:
+                        raise CompileError(
+                            f"Cannot certify this with arithmetic alone within max_cases={max_cases}. "
+                            "Increase max_cases to allow more regions.",
+                            code="budget",
+                            setting="max_cases",
+                        ) from None
+                    cover = Cover(
+                        inputs,
+                        guards,
+                        prefix,
+                        term,
+                        output,
+                        max_cases - cases,
+                        max_steps,
+                        max_bits,
+                        legacy=legacy,
+                    )
+                    tree = cover.build(tuple((s.lower, s.upper) for s in inputs.values()))
+                    results.append(Result(name, -1, output, tree))
+                    cases += cover.cases
+                    depth += cover.depth
+                    width = max(width, cover.width)
         if legacy:
             steps = prefix if cases else tuple(circuit.steps)
             results = tuple(results)
@@ -285,7 +402,12 @@ def _build(outputs, inputs, require, places, binary, mode, limits, evidence, *, 
             steps, results = compact(circuit.steps, results)
         count = len(steps) + depth + len(results)
         if count > max_steps:
-            raise CompileError(f"This formula needs {count} plan steps. Increase max_steps.")
+            raise CompileError(
+                f"This formula needs {count} plan steps. Increase max_steps.",
+                code="budget",
+                setting="max_steps",
+                needed=count,
+            )
     finally:
         _sign_recorder.reset(token)
     strategy = (

@@ -63,7 +63,7 @@ def test_four_results_share_the_same_calculation():
 
 def test_commutative_sharing_across_formulas_and_duplicates():
     outputs = {"later": "x*y", "first": "y*x", "twice": "x*y+y*x"}
-    kwargs = dict(x=em.Input(-10, 10), y=em.Input(-10, 10), max_cases=0)
+    kwargs = {"x": em.Input(-10, 10), "y": em.Input(-10, 10), "max_cases": 0}
     plan = em.compile(outputs, **kwargs, max_steps=7)
     assert plan.output_names == tuple(outputs)
     assert plan(3, 4) == {"later": 12, "first": 12, "twice": 24}
@@ -75,7 +75,7 @@ def test_commutative_sharing_across_formulas_and_duplicates():
 
 def test_mixed_outputs_ignore_irrelevant_dimensions_and_charge_all_trees():
     outputs = {"a": "sin(x)", "b": "cos(x)", "balance": "money+1", "positive": "x>0"}
-    options = dict(x=em.Input(-2, 2), money=em.Input(0, 10**20, places=2), places=4)
+    options = {"x": em.Input(-2, 2), "money": em.Input(0, 10**20, places=2), "places": 4}
     plan = em.compile(outputs, **options, max_cases=10)
     assert plan.bounds.strategy == "mixed" and plan.bounds.cases == 10
     assert em.Plan.from_json(plan.to_json()) == plan
@@ -115,7 +115,7 @@ def test_multiple_output_decisions_cannot_reuse_an_unqualified_coefficient(mode)
 
 
 def test_guard_liveness_and_intermediate_cancellation():
-    options = dict(x=em.Input(-5, 5), max_cases=0)
+    options = {"x": em.Input(-5, 5), "max_cases": 0}
     for expr in ["0*(1/x)", "(1/x)-(1/x)", "x/x", "(1/x)^0"]:
         with pytest.raises(em.CompileError, match="zero"):
             em.compile(expr, **options)

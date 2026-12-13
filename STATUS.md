@@ -433,3 +433,14 @@ A four-result checkout with quantity and explicit line tax rounding uses
 can share an input contract. Multiple lookup depths and sizes are added.
 The new source encoding is under development until the separate program
 checker and release tests land.
+
+## Batches and actionable rejections
+
+All **610** targeted tests passed together in 16.87 seconds, including
+the original scalar tests, graph transport, isolated old artifacts and
+29 batch and diagnostic cases. Ruff passed. Tests distinguish a real
+zero divisor from an interval analysis that cannot exclude zero, check
+strict guards on integer grids, verify row numbers and stream consumption,
+and share a batch plan across threads. The checkout now fits 50-bit
+intermediates at its largest accepted inputs. The structural batch ceiling
+is the row cap times the scalar ceiling, with shared proofs counted once.

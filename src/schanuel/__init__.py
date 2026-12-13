@@ -3,7 +3,18 @@
 from .algebraic import Algebraic, RootBox, resultant, square_free, subresultants
 from .ball import Ball, Dyadic, Indeterminate
 from .calculator import calc
-from .compiler import Bounds, CompileError, Input, InputError, Plan, compile
+from .compiler import (
+    Analysis,
+    BatchPlan,
+    Bounds,
+    CompileError,
+    Diagnostic,
+    Input,
+    InputError,
+    Plan,
+    analyze,
+    compile,
+)
 from .complex import Complex, i
 from .decision import Decision
 from .isolation import real_roots
@@ -35,11 +46,14 @@ from .tracing import function
 
 __all__ = [
     "Algebraic",
+    "Analysis",
     "Ball",
+    "BatchPlan",
     "Bounds",
     "CompileError",
     "Complex",
     "Decision",
+    "Diagnostic",
     "DomainError",
     "Dyadic",
     "Indeterminate",
@@ -51,6 +65,7 @@ __all__ = [
     "RootBox",
     "Rounding",
     "acos",
+    "analyze",
     "asin",
     "atan",
     "calc",

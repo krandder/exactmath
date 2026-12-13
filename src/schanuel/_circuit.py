@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from itertools import islice, product
+from math import ceil, floor
 
 from ._cuts import NeedsCover, reduce_output
 from ._formula import Term, exact_constant, integer_exponent, make
-from ._runtime import CompileError, Input, Output, Step, round_pair
+from ._runtime import CompileError, Input, InputError, Output, Step, _fixed, execute, round_pair
 from .parser import _COMPARE, as_real
 from .rounding import BINARY32, BINARY64
 
@@ -52,7 +54,10 @@ class Circuit:
         if self.width > self.max_bits:
             raise CompileError(
                 f"The calculation needs up to {self.width} integer bits here. "
-                f"Increase max_bits above {self.max_bits} or narrow the inputs."
+                f"Increase max_bits above {self.max_bits} or narrow the inputs.",
+                code="budget",
+                setting="max_bits",
+                needed=self.width,
             )
 
     def put(self, step, facts):
@@ -97,6 +102,42 @@ class Circuit:
             self.constants[q] = self.put(Step("constant", n, d), Facts(q, q, abs(n), d))
         return self.constants[q]
 
+    def domain_error(self, index, term, relation, message):
+        """Probe boundedly for a real witness. A miss can never justify a plan."""
+        options = []
+        for spec in self.inputs.values():
+            lo, hi = spec.lower, spec.upper
+            trials = [0, lo, hi, 1, -1, (lo + hi) // 2]
+            for q in islice(self.constants, 8):
+                if spec.scale % q.denominator == 0:
+                    trials.append(int(q * spec.scale))
+            options.append(tuple(dict.fromkeys(x for x in trials if lo <= x <= hi)))
+        example = None
+        for ticks in islice(product(*options), 128):
+            try:
+                n, _ = execute(self.steps, ticks)[index]
+            except InputError:
+                continue
+            if not _COMPARE[relation](n, 0):
+                example = tuple(
+                    (name, _fixed(value, spec.places))
+                    for (name, spec), value in zip(self.inputs.items(), ticks, strict=True)
+                )
+                break
+        text = str(term)
+        suggestion = (
+            f'Add require="{text} {relation} 0" or narrow the range.'
+            if "@" not in text
+            else "Check this intermediate in require or narrow the range."
+        )
+        raise CompileError(
+            message,
+            code="domain" if example is not None else "unproved",
+            example=example,
+            expression=text,
+            suggestion=suggestion,
+        )
+
     def binary(self, op, a, b, denominator=None):
         x, y = self.facts[a], self.facts[b]
         if not self.legacy:
@@ -139,9 +180,8 @@ class Circuit:
             facts = Facts(lo, max(ends), x.n * y.n, x.d * y.d)
         elif op == "/":
             if b not in self.nonzero:
-                raise CompileError(
-                    f"The denominator {denominator} may be zero. Narrow its range "
-                    f'or add require="{denominator} != 0".'
+                self.domain_error(
+                    b, denominator, "!=", f"The denominator {denominator} may be zero."
                 )
             n, d = x.n * y.d, x.d * y.n
             if y.lo <= 0 <= y.hi:
@@ -165,7 +205,11 @@ class Circuit:
 
     def power(self, a, k, term):
         if k.bit_length() > self.max_steps:
-            raise CompileError("This power exceeds max_steps. Use a smaller exponent.")
+            raise CompileError(
+                "This power exceeds max_steps. Use a smaller exponent.",
+                code="budget",
+                setting="max_steps",
+            )
         if k == 0:
             return self.constant(Fraction(1))
         result = None
@@ -177,7 +221,7 @@ class Circuit:
             if m:
                 a = self.binary("*", a, a)
         if k < 0:
-            return self.binary("/", self.constant(Fraction(1)), result, term)
+            return self.binary("/", self.constant(Fraction(1)), result, term.args[0])
         return result
 
     def negate(self, index):
@@ -189,10 +233,7 @@ class Circuit:
 
     def positive(self, index, term):
         if index not in self.nonnegative or index not in self.nonzero:
-            raise CompileError(
-                f"The logarithm needs a positive input. "
-                f'Add require="{term} > 0" or narrow the range.'
-            )
+            self.domain_error(index, term, ">", "The logarithm needs a positive input.")
 
     def defined(self, term):
         """Prove a discarded subexpression is a defined real on the whole grid."""
@@ -241,7 +282,9 @@ class Circuit:
         else:
             raise NeedsCover
         if 3 * abs(places) >= self.max_bits:
-            raise CompileError("The rounding scale exceeds max_bits.")
+            raise CompileError(
+                "The rounding scale exceeds max_bits.", code="budget", setting="max_bits"
+            )
         scale = 10 ** abs(places)
         a = self.lower(args[0])
         x = self.facts[a]
@@ -300,7 +343,9 @@ class Circuit:
         ):
             result = self.lower(base.args[0])
             if result not in self.nonnegative:
-                raise CompileError(f'The square root needs require="{base.args[0]} >= 0".')
+                self.domain_error(
+                    result, base.args[0], ">=", "The square root input may be negative."
+                )
         elif op in ("+", "-", "*", "/"):
             result = self.binary(op, self.lower(args[0]), self.lower(args[1]), args[1])
         elif op == "^" and (k := integer_exponent(args[1])) is not None:
@@ -348,7 +393,7 @@ class Circuit:
             or (op == "!=" and x.lo == x.hi == y.lo == y.hi)
             or (a == b and op in (">", "!="))
         ):
-            raise CompileError(f"No inputs can satisfy {text}.")
+            raise CompileError(f"No inputs can satisfy {text}.", code="empty", expression=text)
         if op in (">", "!="):
             self.distinct.update(((a, b), (b, a)))
             if y.lo == y.hi == 0:
@@ -364,6 +409,38 @@ class Circuit:
             if op == ">" and x.hi <= 0 or x.hi < 0:
                 self.nonzero.add(b)
 
+        if not self.legacy:
+            # Tighten subsequent uses only. A fixed denominator converts strict
+            # inequalities to closed grid bounds, even for negative endpoints.
+            if op in (">", ">=", "="):
+                self._refine(a, y.lo, y.hi if op == "=" else x.hi, op == ">", False, text)
+                self._refine(b, x.lo if op == "=" else y.lo, x.hi, False, op == ">", text)
+                if op == "=":
+                    self.ordered.add((b, a))
+            elif op == "!=":
+                self._refine(a, x.lo, x.hi, False, False, text)
+                self._refine(b, y.lo, y.hi, False, False, text)
+
+    def _refine(self, index, lo, hi, open_lo, open_hi, text):
+        x = self.facts[index]
+        if scale := self.scales[index]:
+            left = floor(lo * scale) + 1 if open_lo else ceil(lo * scale)
+            right = ceil(hi * scale) - 1 if open_hi else floor(hi * scale)
+            lo, hi = Fraction(left, scale), Fraction(right, scale)
+        lo, hi = max(lo, x.lo), min(hi, x.hi)
+        if scale and index in self.nonzero:
+            if lo == 0:
+                lo = Fraction(1, scale)
+            if hi == 0:
+                hi = Fraction(-1, scale)
+        if lo > hi or lo == hi == 0 and index in self.nonzero:
+            raise CompileError(f"No inputs can satisfy {text}.", code="empty", expression=text)
+        self.facts[index] = replace(x, lo=lo, hi=hi)
+        if lo >= 0:
+            self.nonnegative.add(index)
+        if lo > 0 or hi < 0:
+            self.nonzero.add(index)
+
     def radicand(self, term):
         if term.op == "hypot" and term.args:
             indices = [self.lower(arg) for arg in term.args]
@@ -375,10 +452,7 @@ class Circuit:
         else:
             raise NeedsCover
         if index not in self.nonnegative:
-            raise CompileError(
-                f"The input to {term.op} may be negative. "
-                f'Add require="{term.args[0]} >= 0" or narrow the range.'
-            )
+            self.domain_error(index, term.args[0], ">=", f"The input to {term.op} may be negative.")
         return index
 
     def radical_comparison(self, term):

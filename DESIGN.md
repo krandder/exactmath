@@ -446,3 +446,25 @@ checksums, exponential source expansion, shared guarded outputs, repeated
 ties and signed underflow, mixed arithmetic and lookup results, and a
 comparison against the installed 0.2.0 wheel on identical rows. Compilation,
 verification and execution are measured separately.
+
+### Input diagnostics and batches
+
+After each checked comparison the compiler can intersect operand ranges.
+For a register with known denominator s and a strict lower bound b, use
+(floor(s·b)+1)/s. For a strict upper bound use (ceil(s·b)−1)/s. Inclusive
+bounds use ceil and floor, respectively. These are value refinements
+only. Earlier instruction widths remain charged. A fixed-scale addition
+or subtraction can keep that common denominator and add the numerators
+directly. The maximum numerator after rounding n/d to scale S is
+ceil(N·S/d) for fixed d. The larger intermediate N·S still counts.
+
+A failed domain proof can trigger at most 128 attempts at finding an
+example. Each candidate is an exact tick tuple evaluated through the
+existing program prefix, including its earlier guards. Only an actual
+violation qualifies. Budget failures and inconclusive intervals carry
+no example. A successful analysis returns the already built plan.
+
+A prepared batch checks its resource contract once. Iteration stops on
+the first failure. Detecting excess rows in a stream consumes at most
+one row beyond the cap and does no arithmetic on it. No partial result
+escapes. Side effects of producing a row are outside this guarantee.

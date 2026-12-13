@@ -28,7 +28,9 @@ def representative(c: Real, denominator: int, max_bits: int) -> Fraction:
         return c.rational
     ball = c.enclose(64)
     if any(t.mantissa and t.order() > max_bits for t in (ball.lower, ball.upper)):
-        raise CompileError("This coefficient is too large. Increase max_bits.")
+        raise CompileError(
+            "This coefficient is too large. Increase max_bits.", code="budget", setting="max_bits"
+        )
     scale = 1 << (2 * denominator.bit_length() + 1)
     k = math.floor(c * scale)
     lo, hi = Fraction(k, scale), Fraction(k + 1, scale)

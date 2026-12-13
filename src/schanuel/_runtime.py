@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 
@@ -14,12 +14,74 @@ from .parser import _COMPARE
 from .rounding import BINARY32, BINARY64, Rounding, _binary_order, _positive_mode, _round_ratio
 
 
+@dataclass(frozen=True, slots=True)
+class Diagnostic:
+    """An exact failing input is present only when the compiler established one."""
+
+    code: str
+    message: str
+    output: str | None = None
+    expression: str | None = None
+    suggestion: str | None = None
+    setting: str | None = None
+    needed: int | None = None
+    _example: tuple[tuple[str, str], ...] | None = field(default=None, repr=False)
+
+    @property
+    def example(self) -> dict[str, str] | None:
+        """A reproducible grid point. None means no concrete failure was established."""
+        return dict(self._example) if self._example is not None else None
+
+    def __str__(self):
+        parts = []
+        if self.output:
+            parts.append(f"Output {self.output!r}.")
+        parts.append(self.message)
+        if self._example:
+            parts.append("Failing input " + ", ".join(f"{k}={v}" for k, v in self._example) + ".")
+        if self.suggestion:
+            parts.append(self.suggestion)
+        return " ".join(parts)
+
+
 class CompileError(ValueError):
     """The requested formula could not be certified under its contract."""
+
+    def __init__(
+        self,
+        message,
+        *,
+        code="invalid",
+        expression=None,
+        suggestion=None,
+        example=None,
+        setting=None,
+        needed=None,
+    ):
+        self.diagnostic = Diagnostic(
+            code,
+            message,
+            expression=expression,
+            suggestion=suggestion,
+            setting=setting,
+            needed=needed,
+            _example=example,
+        )
+        super().__init__(str(self.diagnostic))
+
+    def locate(self, name, term):
+        self.diagnostic = replace(
+            self.diagnostic, output=name, expression=self.diagnostic.expression or str(term)
+        )
+        self.args = (str(self.diagnostic),)
 
 
 class InputError(ValueError):
     """An input is outside a compiled formula's contract."""
+
+    def __init__(self, message, *, row=None):
+        self.row = row
+        super().__init__(f"Row {row}. {message}" if row is not None else message)
 
 
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")

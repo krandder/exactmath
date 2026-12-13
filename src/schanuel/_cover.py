@@ -7,10 +7,11 @@ from fractions import Fraction
 from flint import fmpz
 
 from ._formula import Term, integer_exponent
-from ._runtime import CompileError, InputError, Leaf, Split, execute
+from ._runtime import CompileError, InputError, Leaf, Split, _fixed, execute
 from .ball import Ball, Indeterminate, workprec
 from .graph import ordered
 from .parser import _COMPARE, as_real
+from .real import DomainError
 
 
 def _power(base: Ball, k: int) -> Ball:
@@ -68,7 +69,10 @@ class Cover:
         self.width = max(self.width, bits)
         if self.width > self.max_bits:
             raise CompileError(
-                f"A stored answer needs {self.width} bits, exceeding max_bits={self.max_bits}."
+                f"A stored answer needs {self.width} bits, exceeding max_bits={self.max_bits}.",
+                code="budget",
+                setting="max_bits",
+                needed=self.width,
             )
 
     def leaf(self, value):
@@ -167,27 +171,43 @@ class Cover:
                 # integer. This may conservatively reject broad enclosures.
                 ball = x.enclose(64)
                 if any(t.mantissa and t.order() >= self.max_bits for t in (ball.lower, ball.upper)):
-                    raise CompileError("The fixed answer cannot be bounded within max_bits.")
+                    raise CompileError(
+                        "The fixed answer cannot be bounded within max_bits.",
+                        code="budget",
+                        setting="max_bits",
+                    )
                 return self.leaf(x.to_fixed(self.output.places, mode=self.output.mode))
             if self.output.kind == "f32":
                 return Leaf(x.to_f32_bits(self.output.mode))
             if self.output.kind == "f64":
                 return Leaf(x.to_f64_bits(self.output.mode))
             if x.rational is None:
-                raise CompileError("Choose places or binary for a nonrational result.")
+                raise CompileError(
+                    "Choose places or binary for a nonrational result.", code="unproved"
+                )
             return self.leaf(x.rational)
         except CompileError:
             raise
         except (ValueError, ZeroDivisionError) as exc:
-            example = ", ".join(f"{name}={q}" for name, q in values.items())
+            domain = isinstance(exc, (DomainError, ZeroDivisionError))
+            example = tuple(
+                (name, _fixed(tick, spec.places))
+                for (name, spec), tick in zip(self.inputs.items(), ticks, strict=True)
+            )
             raise CompileError(
-                f"Cannot certify this formula for {example or 'the constant'}. {exc}"
+                f"Cannot certify this formula. {exc}",
+                code="domain" if domain else "invalid",
+                example=example if domain else None,
             ) from exc
 
     def build(self, box, depth=0):
         self.depth = max(self.depth, depth)
         if len(self.steps) + depth + 1 > self.max_steps:
-            raise CompileError(f"The proof tree exceeds max_steps={self.max_steps}.")
+            raise CompileError(
+                f"The proof tree exceeds max_steps={self.max_steps}.",
+                code="budget",
+                setting="max_steps",
+            )
         axis = max(self.axes, key=lambda i: box[i][1] - box[i][0], default=None)
         if axis is None or box[axis][0] == box[axis][1]:
             return self.singleton(box)
@@ -197,7 +217,9 @@ class Cover:
         if self.cases >= self.max_cases:
             raise CompileError(
                 f"Cannot certify every input within max_cases={self.max_cases}. "
-                "Narrow the range, use fewer decimal places or increase max_cases."
+                "Narrow the range, use fewer decimal places or increase max_cases.",
+                code="budget",
+                setting="max_cases",
             )
         self.cases += 1
         lo, hi = box[axis]
