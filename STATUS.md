@@ -364,3 +364,49 @@ sizes. Repeated identical inputs can benefit from ordinary solver caches.
 These measurements demonstrate the cost of rebuilding or replaying a plan
 for each request. A long-running application should load and check it once.
 Wall-clock measurements on a shared host vary and provide no deadline.
+
+## ExactMath 0.2.0 • verification on Linux
+
+The combined line and branch run passed **1,008 tests** in 76.77 seconds
+and reported **94% coverage**. Ruff lint and format checks passed on all
+59 Python files. The final 28 partition tests exhaust small grids across
+zero, negative powers, signed underflow, two-variable exclusions and
+separate depth and region limits. Coverage of the partition builder is 99%.
+
+The following independent runs passed after the changes to decimal parsing,
+integer rounding and IEEE shift bounds. Time varies on the shared machine.
+
+| Program and seed | Results checked | Seconds |
+| --- | --- | ---: |
+| stress_plans.py 271828 | 1,008 replays, 100,000 Fraction results, 40,000 MPFR encodings | 12.754 |
+| stress_plans.py 314159 | 1,008 replays, 100,000 Fraction results, 40,000 MPFR encodings | 13.778 |
+| stress.py 167354 | 160,000 MPFR encodings, 240 zero proofs, 22 nonzero perturbations | 33.230 |
+| stress.py 912187 | 240,000 MPFR encodings, 360 zero proofs, 33 nonzero perturbations | 40.489 |
+
+To reproduce, run the following in the test environment.
+
+```sh
+python -m coverage run --branch --source=schanuel,exactmath -m pytest -q
+python -m coverage report
+python benchmarks/stress_plans.py --seed 271828 --formulas 1000 --samples 100 --ieee 5000
+python benchmarks/stress_plans.py --seed 314159 --formulas 1000 --samples 100 --ieee 5000
+python benchmarks/stress.py --seed 167354 --samples 10000 --identities 240
+python benchmarks/stress.py --seed 912187 --samples 15000 --identities 360
+python benchmarks/plans.py --repeats 9
+```
+
+Built the wheel and source distribution with `python -m build --no-isolation`.
+Two fresh environments outside the checkout installed the wheel and source
+archive independently. Both passed pip check, shared the new and original
+Python types, ran the two example scripts and answered both command names.
+The installed wheel also passed all eight Python guide examples, the terminal
+demonstrations, calculator proof replay, saved-plan checks with a tighter
+budget, and a cross-process arctangent proof replay with search disabled.
+The installed local web calculator passed Chromium at 1280×840, 820×768,
+390×844 and 320×720. These checks used Python 3.12.3, python-flint 0.9.0,
+FLINT 3.6.0 and SymPy 1.14.0 on x86-64 Linux.
+
+The project is local. No release was uploaded. General termination remains
+conditional on complex Schanuel, and the implementation and proof checker
+share code. Finite-grid analysis is conservative. Compiled calls have a
+structural work bound, with no wall-clock or constant-time guarantee.
