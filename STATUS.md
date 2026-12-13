@@ -238,3 +238,22 @@ and terminal commands remain available. The brand, command and HTTP tests
 passed **97 tests**. The old and new commands both answered Yes to
 `1/3*3=1` in the editable installation. This project is distinct from
 JavaScript's `exact-math`. There has been no public package release.
+
+## Compile-time work checks • arithmetic and finite input grids
+
+The first compiler suite passed **97 tests**, including all five rounding
+modes, exact ties, invalid domains, guards checked before division, hostile
+decimal exponents, 1,000 random rational comparisons against an independent
+Fraction expression, every point on several small grids, certificate
+tampering and replay with relation search disabled. Ruff passed. A review
+caught an integer-valued transcendental exponent accidentally enabling the
+negative-base branch. The compiler now preserves the eager power domain.
+
+The example `price * (1 + tax)` with cent prices through 100,000 and rates
+in ten-thousandths through 1 has 100,010,010,001 input pairs. The compiled
+plan needs six plan instructions and at most 45-bit arithmetic. An integer
+test of `exp(x) > 10` from −1,000,000 through 1,000,000 took 21 regions
+and at most 22 instructions per call. These are structural bounds. They
+exclude input decoding, initial compilation and certificate verification.
+A plan fails to build if the analyzer cannot establish its contract within
+the requested limits. The ordinary one-off calculator is unchanged.

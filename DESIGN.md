@@ -216,3 +216,44 @@ can reject certificates across versions of the numerical libraries.
 A certificate proves the sign on replay. It provides no authentication or
 guarantee of origin. Checking untrusted expressions or large integers may
 require substantial resources and belongs in a resource-limited process.
+
+## Compiling an application formula
+
+The general solver decides a closed expression. A reusable formula needs a
+different guarantee. Before deployment the caller specifies a finite grid
+for each input, optional checked preconditions, an output representation and
+a work budget. Compilation must either produce a total plan on the accepted
+inputs or fail. There is no fallback to general proof search during a call.
+
+* Interpret a decimal input as signed integer ticks over a fixed power of ten.
+  Reject out-of-range values and extra precision without rounding. Bound the
+  accepted literal size as well as the numerical value. The grid admits a
+  finite proof while representing realistic prices, counts and measurements.
+* Lower field arithmetic into straight-line operations on integer pairs
+  (n,d) with d positive. Prove bounds N,D on |n| and d inductively. For
+  addition use N₁D₂ + N₂D₁ and D₁D₂. For products use N₁N₂ and D₁D₂.
+  Division requires a proof that the divisor is nonzero from interval bounds
+  or a prior guard. Swapping its components and normalizing signs gives
+  N₁D₂ and D₁N₂. This argument needs no cancellation or probabilistic
+  assumptions. Lower fixed powers by squaring. Count the generated
+  instructions and bound temporary integers, including comparison cross
+  products, final scaling and rounding. Reject excessive work at build time.
+* Guards are separate checked instructions. They execute before any operation
+  relying on them. A failed guard is an input error. An operation used in
+  checking a guard must itself be defined under the earlier guards.
+* Fold closed subexpressions once. A nearby rational is only a proposal
+  until equality is certified. When an elementary function cannot be lowered
+  to bounded integer arithmetic, try covering the input grid with disjoint
+  boxes. Return a constant on a box only after establishing every domain
+  condition and a common answer by interval arithmetic. Bisect an unresolved
+  box into exhaustive integer ranges. At a singleton, use the exact solver
+  during compilation. Reject uncovered cases when the partition budget runs
+  out. The caller can narrow the input specification or explicitly increase
+  the build budget. Calls follow fixed integer comparisons to a stored answer.
+* Persist the formula, contract, work bounds and mathematical evidence as
+  data. On loading, rederive the plan and verify the saved signs without
+  searching for relations. This is build or startup work. Neither compilation
+  nor verification has the per-call bound. The bound counts operations in
+  the plan and their integer widths. It excludes time spent scheduling,
+  allocating memory and decoding a caller's input representation. There is
+  no claim of constant-time execution or a wall-clock deadline.

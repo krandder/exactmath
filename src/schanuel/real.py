@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import operator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import IntEnum
@@ -29,6 +30,11 @@ from .rounding import BINARY32, BINARY64, Rounding, round_int
 
 if TYPE_CHECKING:
     from .complex import Complex
+
+
+# Compiling a reusable formula must capture eager domain decisions too.
+# A context-local recorder bypasses the ordinary sign cache during builds.
+_sign_recorder = ContextVar("exactmath_sign_recorder", default=None)
 
 
 class DomainError(ValueError):
@@ -151,6 +157,9 @@ class Real:
         return decide(self._node, use_lll=use_lll)
 
     def sign(self) -> int:
+        recorder = _sign_recorder.get()
+        if recorder is not None and self._node.op != "q":
+            return recorder(self)
         return sign(self._node)
 
     def try_sign(self, *, max_bits: int = 256) -> int | None:

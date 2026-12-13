@@ -1,0 +1,230 @@
+"""The compiled evaluator. It never constructs Real objects or calls a solver."""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+from fractions import Fraction
+
+from flint import fmpz
+
+from .parser import _COMPARE
+from .rounding import BINARY32, BINARY64, Rounding, _positive_mode, _ratio
+
+
+class CompileError(ValueError):
+    """The requested formula could not be certified under its contract."""
+
+
+class InputError(ValueError):
+    """An input is outside a compiled formula's contract."""
+
+
+def _units(value, places: int, scale: int) -> int:
+    """Convert a decimal exactly, without consulting the decimal context."""
+    if type(value) is int:
+        return value * scale
+    if type(value) is Fraction:
+        if scale % value.denominator:
+            raise ValueError
+        return value.numerator * (scale // value.denominator)
+    if type(value) is str and re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)", value):
+        value = Decimal(value)
+    if type(value) is not Decimal or not value.is_finite():
+        raise ValueError
+    if not value:
+        return 0
+    sign, digits, exponent = value.as_tuple()
+    shift = exponent + places
+    if shift < 0:
+        if -shift >= len(digits) or any(digits[shift:]):
+            raise ValueError
+        digits, shift = digits[:shift], 0
+    result = int(fmpz("".join(map(str, digits)))) * 10**shift
+    return -result if sign else result
+
+
+def _fixed(units: int, places: int, negative: bool = False) -> str:
+    sign = "-" if units < 0 or (not units and negative) else ""
+    digits = fmpz(abs(units)).str().zfill(places + 1)
+    if places:
+        digits = digits[:-places] + "." + digits[-places:]
+    return sign + digits
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class Input:
+    """An inclusive decimal grid. Input(1, 10) permits integers from 1 to 10.
+
+    Input(0, 100, places=2) permits amounts from 0.00 through 100.00 in cents.
+    """
+
+    lower: int
+    upper: int
+    places: int
+    scale: int = field(repr=False)
+    _chars: int = field(repr=False)
+
+    def __init__(self, minimum, maximum, *, places: int = 0):
+        if type(places) is not int or not 0 <= places <= 100_000:
+            raise ValueError("Choose an input scale from 0 to 100,000 decimal places.")
+        scale = 10**places
+        try:
+            if any(type(x) is Decimal and x.adjusted() > 100_000 for x in (minimum, maximum)):
+                raise ValueError
+            lo, hi = (_units(x, places, scale) for x in (minimum, maximum))
+        except ValueError:
+            raise ValueError(f"Use exact endpoints with at most {places} decimal places.") from None
+        if lo > hi:
+            raise ValueError("The minimum must be at most the maximum.")
+        object.__setattr__(self, "lower", lo)
+        object.__setattr__(self, "upper", hi)
+        object.__setattr__(self, "places", places)
+        object.__setattr__(self, "scale", scale)
+        width = max(len(_fixed(lo, places)), len(_fixed(hi, places)))
+        object.__setattr__(self, "_chars", max(64, width + 8))
+
+    @property
+    def minimum(self) -> Fraction:
+        return Fraction(self.lower, self.scale)
+
+    @property
+    def maximum(self) -> Fraction:
+        return Fraction(self.upper, self.scale)
+
+    def __repr__(self) -> str:
+        lo, hi = (_fixed(n, self.places) for n in (self.lower, self.upper))
+        return f"Input({lo!r}, {hi!r}, places={self.places})"
+
+    def read(self, name: str, value) -> int:
+        # Reject oversized encodings and extreme exponents before expansion.
+        width = max(abs(self.lower), abs(self.upper)).bit_length()
+        try:
+            if type(value) is str and len(value) > self._chars:
+                raise ValueError
+            if type(value) is int and value.bit_length() > width:
+                raise ValueError
+            if type(value) is Fraction and (
+                value.numerator.bit_length() > width or value.denominator > self.scale
+            ):
+                raise ValueError
+            if type(value) is Decimal and (
+                not value.is_finite()
+                or value.adjusted() > self._chars
+                or len(value.as_tuple().digits) > self._chars
+            ):
+                raise ValueError
+            ticks = _units(value, self.places, self.scale)
+            if self.lower <= ticks <= self.upper:
+                return ticks
+        except ValueError:
+            pass
+        lo, hi = (_fixed(n, self.places) for n in (self.lower, self.upper))
+        hint = ' Send a decimal as text, e.g. "1.25".' if type(value) is float else ""
+        raise InputError(
+            f"{name} must be between {lo} and {hi} with at most {self.places} decimal places.{hint}"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Bounds:
+    """Per-call ceilings in plan instructions and mathematical integer bits."""
+
+    strategy: str
+    max_steps: int
+    max_bits: int
+    cases: int
+    proofs: int
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    op: str
+    a: int = 0
+    b: int = 0
+    message: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Leaf:
+    value: str | int | bool | Fraction | None
+
+
+@dataclass(frozen=True, slots=True)
+class Split:
+    axis: int
+    cut: int
+    left: Leaf | Split
+    right: Leaf | Split
+
+
+@dataclass(frozen=True, slots=True)
+class Output:
+    kind: str
+    places: int
+    mode: Rounding
+
+    def emit(self, n: int, d: int):
+        if self.kind == "boolean":
+            return bool(n)
+        if self.kind == "fraction":
+            return Fraction(n, d)
+        if self.kind == "fixed":
+            units = _ratio(Fraction(n * 10**self.places, d), self.mode)
+            return _fixed(units, self.places, n < 0)
+        if self.kind == "sqrt":
+            # floor(sqrt(p/d)) = isqrt(floor(p/d)). Compare to the
+            # squared half-integer exactly, including both kinds of ties.
+            p = n * 10 ** (2 * self.places)
+            k = math.isqrt(p // d)
+            if self.mode is Rounding.TOWARD_POSITIVE:
+                k += k * k * d < p
+            elif self.mode in (Rounding.NEAREST_EVEN, Rounding.NEAREST_AWAY):
+                half = (2 * k + 1) ** 2 * d
+                k += 4 * p > half or (
+                    4 * p == half and (self.mode is Rounding.NEAREST_AWAY or k % 2 == 1)
+                )
+            return _fixed(k, self.places)
+        fmt = BINARY32 if self.kind == "f32" else BINARY64
+        prefix = fmt.sign_bit if n < 0 else 0
+        return prefix | fmt._quantize(Fraction(abs(n), d), _positive_mode(self.mode, n < 0))
+
+
+def execute(steps: tuple[Step, ...], inputs: tuple[int, ...]) -> list[tuple[int, int]]:
+    """Every register is an unreduced signed numerator and positive denominator."""
+    registers = []
+    for step in steps:
+        op, a, b = step.op, step.a, step.b
+        if op == "input":
+            pair = inputs[a], b
+        elif op == "constant":
+            pair = a, b
+        elif op == "guard":
+            if not registers[a][0]:
+                raise InputError(f"Inputs must satisfy {step.message}.")
+            pair = 1, 1
+        elif op in ("neg", "abs"):
+            n, d = registers[a]
+            pair = (-n if op == "neg" else abs(n)), d
+        else:
+            n, d = registers[a]
+            m, e = registers[b]
+            if op == "+":
+                pair = n * e + m * d, d * e
+            elif op == "-":
+                pair = n * e - m * d, d * e
+            elif op == "*":
+                pair = n * m, d * e
+            elif op == "/":
+                if m == 0:
+                    raise ArithmeticError("A compiled denominator failed its nonzero proof.")
+                pair = (n * e, d * m) if m > 0 else (-n * e, -d * m)
+            elif op in ("min", "max"):
+                lower = n * e < m * d
+                pair = registers[a if lower == (op == "min") else b]
+            else:
+                pair = int(_COMPARE[op](n * e, m * d)), 1
+        registers.append(pair)
+    return registers

@@ -3,6 +3,7 @@
 from .algebraic import Algebraic, RootBox, resultant, square_free, subresultants
 from .ball import Ball, Dyadic, Indeterminate
 from .calculator import calc
+from .compiler import Bounds, CompileError, Input, InputError, Plan, compile
 from .complex import Complex, i
 from .decision import Decision
 from .isolation import real_roots
@@ -34,12 +35,17 @@ from .rounding import Rounding
 __all__ = [
     "Algebraic",
     "Ball",
+    "Bounds",
+    "CompileError",
     "Complex",
     "Decision",
     "DomainError",
     "Dyadic",
     "Indeterminate",
+    "Input",
+    "InputError",
     "Ordering",
+    "Plan",
     "Real",
     "RootBox",
     "Rounding",
@@ -48,6 +54,7 @@ __all__ = [
     "atan",
     "calc",
     "cmp",
+    "compile",
     "cos",
     "cosh",
     "e",

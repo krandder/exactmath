@@ -152,6 +152,17 @@ class Comparison:
 
 
 class _Parser:
+    # A formula compiler can build syntax nodes with the very same grammar.
+    number = Real
+    constants = _CONSTANTS
+    negative = staticmethod(operator.neg)
+    binary = staticmethod(_binary)
+    function = staticmethod(_call)
+
+    @staticmethod
+    def bind(name, value):
+        return value if isinstance(value, Complex) else Real(value)
+
     def __init__(self, text: str, ans: Real | None = None, variables: Mapping | None = None):
         self.text = text
         self.ans = ans
@@ -164,7 +175,7 @@ class _Parser:
                 raise ValueError(f"{key!r} is a reserved calculator name.")
             if name in self.variables:
                 raise ValueError(f"Duplicate variable {key!r}. Names ignore case.")
-            self.variables[name] = value if isinstance(value, Complex) else Real(value)
+            self.variables[name] = self.bind(name, value)
         self.offset = 0
         self.kind, self.token = "", ""
         self.advance()
@@ -195,17 +206,17 @@ class _Parser:
         token, kind = self.token, self.kind
         self.advance()
         if kind == "number":
-            lhs = Real(token)
+            lhs = self.number(token)
         elif token in ("+", "-"):
             value = self.expression(30)
-            lhs = -value if token == "-" else value
+            lhs = self.negative(value) if token == "-" else value
         elif token == "√":
-            lhs = real.sqrt(self.expression(45))
+            lhs = self.function("sqrt", [self.expression(45)])
         elif token == "(":
             lhs = self.expression()
             self.take(")")
         elif kind == "name" and token in _CONSTANTS:
-            lhs = _CONSTANTS[token]
+            lhs = self.constants[token]
         elif kind == "name" and token in self.variables:
             lhs = self.variables[token]
         elif token == "ans":
@@ -228,7 +239,7 @@ class _Parser:
                     self.advance()
                     args.append(self.expression())
             self.take(")")
-            lhs = _call(token, args)
+            lhs = self.function(token, args)
         elif not token:
             raise ValueError("Enter a number or expression here, such as 3 + 4.")
         else:
@@ -237,7 +248,7 @@ class _Parser:
             if self.kind == "sup":
                 if minimum > 50:
                     return lhs
-                lhs = _binary("^", lhs, Real(self.token.translate(_SUPER)))
+                lhs = self.binary("^", lhs, self.number(self.token.translate(_SUPER)))
                 self.advance()
                 continue
             # Ordinary multiplication precedence. Adjacent numbers still
@@ -259,10 +270,12 @@ class _Parser:
             if not implicit:
                 self.advance()
             if op in ("°", "%"):
-                lhs = lhs * real.pi / 180 if op == "°" else lhs / 100
+                if op == "°":
+                    lhs = self.binary("*", lhs, self.constants["pi"])
+                lhs = self.binary("/", lhs, self.number(180 if op == "°" else 100))
             else:
                 rhs = self.expression(priority if op in ("^", "**") else priority + 1)
-                lhs = _binary(op, lhs, rhs)
+                lhs = self.binary(op, lhs, rhs)
 
     def finish(self):
         if self.token in _COMPARE:
