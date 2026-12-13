@@ -6,13 +6,10 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 
+from ._cuts import NeedsCover, reduce_output
 from ._formula import Term, exact_constant
 from ._runtime import CompileError, Input, Output, Step
 from .parser import _COMPARE, as_real
-
-
-class NeedsCover(Exception):
-    """The expression needs interval subdivision or singleton evaluation."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +134,53 @@ class Circuit:
             return self.binary("/", self.constant(Fraction(1)), result, term)
         return result
 
+    def negate(self, index):
+        x = self.facts[index]
+        result = self.put(Step("neg", index), Facts(-x.hi, -x.lo, x.n, x.d))
+        if index in self.nonzero:
+            self.nonzero.add(result)
+        return result
+
+    def positive(self, index, term):
+        if index not in self.nonnegative or index not in self.nonzero:
+            raise CompileError(
+                f"The logarithm needs a positive input. "
+                f'Add require="{term} > 0" or narrow the range.'
+            )
+
+    def defined(self, term):
+        """Prove a discarded subexpression is a defined real on the whole grid."""
+        if term.closed:
+            as_real(term.evaluate({}))
+        elif term.op in ("+", "-", "*", "neg"):
+            for arg in term.args:
+                self.defined(arg)
+        elif term.op == "/" and term.args[1].closed:
+            self.defined(term.args[0])
+            if as_real(term.args[1].evaluate({})).is_zero():
+                raise CompileError("The denominator is zero.")
+        elif term.op in ("sin", "cos", "atan", "exp") and len(term.args) == 1:
+            self.defined(term.args[0])
+        else:
+            self.lower(term)
+
+    @staticmethod
+    def square_base(term):
+        if term.op == "^" and term.args[1].op == "number" and term.args[1].text == "2":
+            return term.args[0]
+        if term.op == "*" and term.args[0] == term.args[1]:
+            return term.args[0]
+        return None
+
+    def unit_circle(self, terms):
+        a, b = map(self.square_base, terms)
+        if a is None or b is None or {a.op, b.op} != {"sin", "cos"}:
+            return False
+        if len(a.args) != 1 or a.args != b.args:
+            return False
+        self.defined(a.args[0])
+        return True
+
     def lower(self, term: Term) -> int:
         if term in self.registers:
             return self.registers[term]
@@ -148,6 +192,34 @@ class Circuit:
             if q is None:
                 raise NeedsCover
             result = self.constant(q)
+        elif op == "+" and self.unit_circle(args):
+            result = self.constant(Fraction(1))
+        elif (
+            op in ("log", "ln")
+            and len(args) == 1
+            and args[0].op == "exp"
+            and len(args[0].args) == 1
+        ):
+            result = self.lower(args[0].args[0])
+        elif (
+            op == "exp"
+            and len(args) == 1
+            and args[0].op in ("log", "ln")
+            and len(args[0].args) == 1
+        ):
+            inner = args[0].args[0]
+            result = self.lower(inner)
+            self.positive(result, inner)
+        elif op == "sqrt" and len(args) == 1 and (base := self.square_base(args[0])) is not None:
+            result = self.lower(Term("abs", (base,)))
+        elif (
+            (base := self.square_base(term)) is not None
+            and base.op == "sqrt"
+            and len(base.args) == 1
+        ):
+            result = self.lower(base.args[0])
+            if result not in self.nonnegative:
+                raise CompileError(f'The square root needs require="{base.args[0]} >= 0".')
         elif op in ("+", "-", "*", "/"):
             result = self.binary(op, self.lower(args[0]), self.lower(args[1]), args[1])
         elif op == "^" and args[1].closed:
@@ -158,11 +230,12 @@ class Circuit:
             if q is None or q.denominator != 1:
                 raise NeedsCover
             result = self.power(self.lower(args[0]), q.numerator, term)
-        elif op in ("neg", "abs") and len(args) == 1:
+        elif op == "neg":
+            result = self.negate(self.lower(args[0]))
+        elif op == "abs" and len(args) == 1:
             a = self.lower(args[0])
             x = self.facts[a]
-            lo, hi = (-x.hi, -x.lo) if op == "neg" else (0, max(abs(x.lo), abs(x.hi)))
-            result = self.put(Step(op, a), Facts(lo, hi, x.n, x.d))
+            result = self.put(Step(op, a), Facts(0, max(abs(x.lo), abs(x.hi)), x.n, x.d))
             if a in self.nonzero:
                 self.nonzero.add(result)
         elif op in ("min", "max") and args:
@@ -229,7 +302,10 @@ class Circuit:
                 )
             output = Output("sqrt", output.places, output.mode)
         else:
-            index = self.lower(term)
+            try:
+                index = self.lower(term)
+            except NeedsCover:
+                index = reduce_output(self, term, output)
         x = self.facts[index]
         if output.kind == "fixed":
             scale = 10**output.places

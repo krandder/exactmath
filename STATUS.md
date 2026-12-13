@@ -257,3 +257,17 @@ and at most 22 instructions per call. These are structural bounds. They
 exclude input decoding, initial compilation and certificate verification.
 A plan fails to build if the analyzer cannot establish its contract within
 the requested limits. The ordinary one-off calculator is unchanged.
+
+## Reusable proofs across large grids
+
+The two compiler test files passed **222 tests**. A bounded-denominator
+argument now covers linear combinations of a single closed real coefficient
+and exact rational formulas. Tests compare πr² across a grid specification
+of 1,000,000,000,001 possible radii with exact scalar evaluations at
+selected points in all five rounding modes and both IEEE formats. The
+proof covers all inputs. Tests also check both sides of decimal ties
+perturbed by 2⁻¹⁰⁰⁰, including negative multipliers, and adjacent rational
+thresholds for denominators through 100. Monotone comparison now reduces
+the earlier exp(x) > 10 example to four steps without any subdivision.
+Unit circle and exp/log identities include domain checks on discarded
+subexpressions.

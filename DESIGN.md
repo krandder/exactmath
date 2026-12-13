@@ -257,3 +257,38 @@ inputs or fail. There is no fallback to general proof search during a call.
   the plan and their integer widths. It excludes time spent scheduling,
   allocating memory and decoding a caller's input representation. There is
   no claim of constant-time execution or a wall-clock deadline.
+
+### A single real coefficient on a finite grid
+
+Consider a rational circuit computing a = n/d and b = m/e with d,e > 0.
+The compiler can often express the requested result as a·c + b with a
+closed real c, for example the area πr². For comparison against zero use
+Q = 1. For rounding to p decimal places use Q = 2·10ᵖ. For binary32 or
+binary64 use Q = 2¹⁵⁰ or 2¹⁰⁷⁵. Every decision boundary belongs to the
+lattice k/Q, including directed rounding boundaries, midpoints, zero,
+subnormals and overflow thresholds.
+
+For n ≠ 0 the equality a·c + b = k/Q is equivalent to
+
+    c = (k·e − Q·m)·d / (Q·e·n).
+
+Every such rational in lowest terms has denominator at most
+D = max(1, Q·E·N), using static bounds e ≤ E, |n| ≤ N. If n = 0 the
+coefficient c is irrelevant. Choose a closed dyadic cell containing c of
+width strictly less than 1/D² by an exact floor decision. Two distinct
+fractions with denominators at most D differ by at least 1/D², by cross
+multiplication. At most one can lie in this cell. If present, it is the
+fraction nearest the cell center among denominators at most D. Find that
+fraction by continued fractions. If it lies outside the cell, use the
+center. Otherwise prove its order against c and choose the corresponding
+endpoint, or use the fraction itself on equality. This rational preserves
+**all** comparisons to these boundaries, even when n changes sign. It is
+internal to this final rounding or predicate. Returning it as the value
+of c or allowing later unconstrained arithmetic would be unsound.
+
+Monotonicity also turns exp(x) compared to a positive constant into a
+comparison of x against a single logarithm. For rational x, the denominator
+bound of x suffices directly. Logarithm inversion requires positivity.
+Other structural rewrites check the domain of every eliminated expression,
+including the common argument of sin² + cos². A successful plan needs no
+assumption about the eventual termination of a future proof search.

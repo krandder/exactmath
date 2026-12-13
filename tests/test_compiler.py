@@ -231,11 +231,11 @@ def test_small_decimal_domain_every_input():
 
 
 def test_interval_proof_uses_regions_not_grid_points():
-    f = em.compile("exp(x) > 10", x=Input(-1_000_000, 1_000_000), max_cases=32)
+    f = em.compile("atan(x) > 1", x=Input(-1_000_000, 1_000_000), max_cases=32)
     assert f.bounds.strategy == "partition"
     assert f.bounds.cases < 30 and f.bounds.max_steps < 32
     for x in (-1000000, -10, 0, 1, 2, 3, 4, 1000000):
-        assert f(x) is (x >= 3)
+        assert f(x) is (x >= 2)
     assert f == Plan.from_json(f.to_json())
 
 
