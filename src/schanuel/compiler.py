@@ -145,6 +145,7 @@ class Plan:
             IndexError,
             ArithmeticError,
             AttributeError,
+            RecursionError,
         ) as exc:
             raise CompileError(f"Invalid saved plan. {exc}") from exc
 
@@ -186,9 +187,13 @@ def _build(expression, inputs, require, places, binary, mode, limits, evidence):
             # Discard partial arithmetic. Only the input checks execute
             # before looking up a precomputed result.
             steps, index = prefix, -1
-            cover = Cover(inputs, guards, steps, term, output, max_cases, max_steps)
+            cover = Cover(inputs, guards, steps, term, output, max_cases, max_steps, max_bits)
             tree = cover.build(tuple((s.lower, s.upper) for s in inputs.values()))
-            count, width, cases = len(steps) + cover.depth + 1, prefix_width, cover.cases
+            count, width, cases = (
+                len(steps) + cover.depth + 1,
+                max(prefix_width, cover.width),
+                cover.cases,
+            )
             strategy = "partition"
         if count > max_steps:
             raise CompileError(f"This formula needs {count} plan steps. Increase max_steps.")

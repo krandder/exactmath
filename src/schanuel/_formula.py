@@ -108,6 +108,20 @@ class Evidence:
         return decision.sign
 
 
+def integer_exponent(term: Term) -> int | None:
+    """Only an eager Real with a literal integer takes the integer power branch.
+
+    Even a Complex exponent with zero imaginary part uses a logarithm and
+    therefore excludes a zero base. A proof of equality to an integer does
+    not grant the more permissive domain of the integer overload.
+    """
+    if not term.closed:
+        return None
+    exponent = term.evaluate({})
+    q = exponent.rational if isinstance(exponent, Real) else None
+    return q.numerator if q is not None and q.denominator == 1 else None
+
+
 def exact_constant(term: Term) -> Fraction | None:
     """Propose a small rational, then require a certified exact equality."""
     x = as_real(term.evaluate({}))

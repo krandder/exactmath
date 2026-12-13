@@ -331,3 +331,46 @@ def test_constant_folding_must_not_relax_the_eager_power_domain(exponent):
         em.calc(f"x^{exponent}", x=-1)
     with pytest.raises(CompileError, match="positive base"):
         em.compile(f"x^{exponent}", x=Input(-1, 1), places=2)
+
+
+@pytest.mark.parametrize("exponent", ["complex(2, 0)", "i/i", "conj(complex(0,0))"])
+@pytest.mark.parametrize("expression", ["x^({})", "sin(x^({}))", "x^({}) >= 0"])
+def test_complex_exponents_keep_logarithmic_domain(exponent, expression):
+    expr = expression.format(exponent)
+    with pytest.raises(em.DomainError):
+        em.calc(expr, x=0)
+    with pytest.raises(CompileError, match="complex log of zero"):
+        em.compile(expr, x=Input(0, 1), **({} if ">=" in expr else {"places": 3}))
+
+
+def test_explicit_projection_changes_power_domain():
+    f = em.compile("x^re(complex(2,0))", x=Input(-1, 1))
+    assert [f(x) for x in [-1, 0, 1]] == [1, 0, 1]
+
+
+@pytest.mark.parametrize(
+    "expression,options,width",
+    [
+        ("pi", {"places": 10}, 35),
+        ("exp(-100)", {"places": 10}, 34),
+        ("-pi", {"binary": "f32"}, 32),
+        ("pi", {"binary": "f64"}, 64),
+        ("2^x", {"x": Input(10, 11)}, 12),
+        ("2^(-x)", {"x": Input(10, 11)}, 12),
+        ("exp(x)", {"x": Input(12, 13), "places": 0}, 19),
+    ],
+)
+def test_partition_bounds_include_stored_results(expression, options, width):
+    f = em.compile(expression, **options, max_bits=width)
+    assert f.bounds.strategy == "partition" and f.bounds.max_bits == width
+    assert f == Plan.from_json(f.to_json())
+    with pytest.raises(CompileError, match="max_bits"):
+        em.compile(expression, **options, max_bits=width - 1)
+
+
+def test_giant_fixed_results_refused_before_materialization():
+    with pytest.raises(CompileError, match="max_bits"):
+        em.compile("1e10000000000", places=2)
+    with pytest.raises(CompileError, match="max_bits"):
+        em.compile("pi", places=100_000)
+    assert em.compile("1e10000000000", binary="f64")() == 0x7FF0000000000000

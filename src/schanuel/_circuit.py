@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from ._cuts import NeedsCover, reduce_output
-from ._formula import Term, exact_constant
+from ._formula import Term, exact_constant, integer_exponent
 from ._runtime import CompileError, Input, Output, Step
 from .parser import _COMPARE, as_real
 
@@ -222,14 +222,8 @@ class Circuit:
                 raise CompileError(f'The square root needs require="{base.args[0]} >= 0".')
         elif op in ("+", "-", "*", "/"):
             result = self.binary(op, self.lower(args[0]), self.lower(args[1]), args[1])
-        elif op == "^" and args[1].closed:
-            # General powers in the eager real API require a positive
-            # base. Only a syntactically rational exponent takes its
-            # integer branch, even when a theorem gives it integer value.
-            q = as_real(args[1].evaluate({})).rational
-            if q is None or q.denominator != 1:
-                raise NeedsCover
-            result = self.power(self.lower(args[0]), q.numerator, term)
+        elif op == "^" and (k := integer_exponent(args[1])) is not None:
+            result = self.power(self.lower(args[0]), k, term)
         elif op == "neg":
             result = self.negate(self.lower(args[0]))
         elif op == "abs" and len(args) == 1:

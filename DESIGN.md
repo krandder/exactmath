@@ -309,3 +309,18 @@ and side effects at definition time. This is a contract for the returned
 expression. It does not analyze arbitrary Python code. In particular,
 identity tests and inspection of a symbolic object's type do not express
 mathematical conditions. Use comparisons and the checked requirements.
+
+### Domain preservation and stored results
+
+The integer-power rewrite requires a closed exponent whose ordinary
+evaluation produces a Real with an integer rational payload. An explicitly
+complex exponent uses a principal logarithm even when its imaginary part
+is zero. The rational circuit and the interval cover share this test.
+
+For a partition, the width includes the guarded input program, split
+thresholds (bounded by input ticks), stored integer numerators and
+denominators, or the full IEEE output width. Fixed strings count the
+absolute scaled integer and the decimal scale, so padding cannot hide
+an unbounded output. Lookup returns an immutable answer. The compiler
+checks the order of a fixed result before expanding a huge exponent and
+may conservatively refuse an excessively wide initial enclosure.

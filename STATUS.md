@@ -281,3 +281,13 @@ coefficients. Tests cover reflected comparisons with π, rejecting branches,
 shared intermediates, replay, and preserving positional parameter order.
 A separate domain audit exposed a mismatch for explicitly complex exponents
 at zero. It is tracked in the following compiler audit.
+
+## Domain and budget audit
+
+All **313 compiler tests** passed in 4.91 s. Both compilation paths now
+preserve the logarithmic domain of an explicitly complex exponent, including
+zero imaginary parts. New tests exercise invalid bases in predicates,
+direct outputs and nested operations. Partition budgets count stored
+fractions, fixed-point results and IEEE widths. A fixed request for
+`1e10000000000` fails within the default budget before expanding the
+digits. The same constant rounds to positive infinity for binary64.

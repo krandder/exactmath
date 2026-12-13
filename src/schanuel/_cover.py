@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from ._formula import Term
+from flint import fmpz
+
+from ._formula import Term, integer_exponent
 from ._runtime import CompileError, InputError, Leaf, Split, execute
 from .ball import Ball, Indeterminate, workprec
 from .parser import _COMPARE, as_real
@@ -34,7 +36,7 @@ def _truth(op, difference: Ball):
 
 
 class Cover:
-    def __init__(self, inputs, guards, steps, term, output, max_cases, max_steps):
+    def __init__(self, inputs, guards, steps, term, output, max_cases, max_steps, max_bits):
         self.inputs = inputs
         self.guards = guards
         self.steps = steps
@@ -42,10 +44,30 @@ class Cover:
         self.output = output
         self.max_cases = max_cases
         self.max_steps = max_steps
+        self.max_bits = max_bits
+        self.width = 1
+        if output.kind == "fixed":
+            self.bound((10**output.places).bit_length())
+        elif output.kind in ("f32", "f64"):
+            self.bound(32 if output.kind == "f32" else 64)
         self.cases = 1
         self.depth = 0
         self.constants = {}
         self.bits = max(128, 4 * output.places + 32)
+
+    def bound(self, bits):
+        self.width = max(self.width, bits)
+        if self.width > self.max_bits:
+            raise CompileError(
+                f"A stored answer needs {self.width} bits, exceeding max_bits={self.max_bits}."
+            )
+
+    def leaf(self, value):
+        if isinstance(value, Fraction):
+            self.bound(max(value.numerator.bit_length(), value.denominator.bit_length()))
+        elif isinstance(value, str):
+            self.bound(fmpz(value.replace(".", "")).bit_length())
+        return Leaf(value)
 
     def interval(self, t: Term, values) -> Ball:
         if t.op == "input":
@@ -76,10 +98,8 @@ class Cover:
             return args[0] * args[1]
         if op == "/":
             return args[0] / args[1]
-        if op == "^" and t.args[1].closed:
-            q = as_real(t.args[1].evaluate({})).rational
-            if q is not None and q.denominator == 1:
-                return _power(args[0], q.numerator)
+        if op == "^" and (k := integer_exponent(t.args[1])) is not None:
+            return _power(args[0], k)
         raise Indeterminate("No interval rule for this operation.")
 
     def truth(self, t, values):
@@ -105,7 +125,7 @@ class Cover:
             # a sign change between negative zero and positive zero.
             answers = [self.output.emit(q.numerator, q.denominator) for q in (result.lo, result.hi)]
             if answers[0] == answers[1]:
-                return Leaf(answers[0])
+                return self.leaf(answers[0])
         except Indeterminate:
             pass
         return None
@@ -128,14 +148,21 @@ class Cover:
             if x._negative_zero:
                 x = abs(x)
             if self.output.kind == "fixed":
-                return Leaf(x.to_fixed(self.output.places, mode=self.output.mode))
+                # Reject giant exponents before materializing a fixed-point
+                # integer. This may conservatively reject broad enclosures.
+                ball = x.enclose(64)
+                if any(t.mantissa and t.order() >= self.max_bits for t in (ball.lower, ball.upper)):
+                    raise CompileError("The fixed answer cannot be bounded within max_bits.")
+                return self.leaf(x.to_fixed(self.output.places, mode=self.output.mode))
             if self.output.kind == "f32":
                 return Leaf(x.to_f32_bits(self.output.mode))
             if self.output.kind == "f64":
                 return Leaf(x.to_f64_bits(self.output.mode))
             if x.rational is None:
                 raise CompileError("Choose places or binary for a nonrational result.")
-            return Leaf(x.rational)
+            return self.leaf(x.rational)
+        except CompileError:
+            raise
         except (ValueError, ZeroDivisionError) as exc:
             example = ", ".join(f"{name}={q}" for name, q in values.items())
             raise CompileError(
