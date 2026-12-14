@@ -413,7 +413,7 @@ structural work bound, with no wall-clock or constant-time guarantee.
 
 ## 0.3 design and baseline
 
-The new compiler work starts from local commit 0d49d54. An isolated
+The new compiler work starts from commit f840ffd. An isolated
 installation of the prior wheel imported successfully with python-flint
 0.9.0 and SymPy 1.14.0. Its SHA-256 is
 `a3741937d974de3ca0d034b867181124b4f1c44b2c59a8ad89aba4a732b6428b`.
@@ -601,7 +601,7 @@ over 0.2.0 was 2.52× in this run. The answers, file sizes, step counts
 and integer widths matched the first run. See
 `benchmarks/checkout_wheel_results.json` for the second set of samples.
 
-The distribution is local. No artifact was uploaded to a package registry.
+The 0.3.0 builds were tested locally. No package was uploaded to a registry.
 The general identity search still depends on complex Schanuel for its
 termination argument. An accepted plan requires no runtime proof search.
 The separate arithmetic checker and full replay serve different purposes.

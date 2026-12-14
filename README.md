@@ -46,10 +46,12 @@ meet the requested limits. [See how to check a formula](#check-a-formula-before-
 
 ## Start here
 
-From this checkout, use Python 3.11 or newer and a platform with a
-`python-flint` wheel. Install once into a virtual environment.
+Use Python 3.11 or newer on a platform with a `python-flint` wheel.
+If you already have a checkout, start at the virtual environment step.
 
 ```sh
+git clone https://github.com/krandder/exactmath.git
+cd exactmath
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install .
